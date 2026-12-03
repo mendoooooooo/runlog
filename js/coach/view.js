@@ -93,8 +93,8 @@ const RunCoach = (() => {
   }
   const kmShort = k => k < 1 ? Math.round(k * 1000 / 50) * 50 + ' m' : P.kmText(Math.round(k * 10) / 10) + ' km';
   const runKm = s => s.steps.filter(x => x.type === 'run' || x.type === 'fast').reduce((a, x) => a + (x.km || 0), 0);
-  const WISH_TEXT = { more: 'Correre di più', moreKm: 'Più km', moreTime: 'Più minuti', less: 'Seduta più corta', harder: 'Più intensa', easier: 'Più facile', lessWalk: 'Meno camminata', moreWalk: 'Più recupero', longerRuns: 'Frazioni più lunghe', fewerReps: 'Meno ripetizioni' };
-  const wishText = w => w.type === 'custom' ? 'Seduta scritta da te (' + w.blocks.length + ' blocchi)' : w.type === 'km' ? String(w.km).replace('.', ',') + ' km' : w.type === 'min' ? w.min + ' minuti' : WISH_TEXT[w.type] || 'Modifica';
+  const WISH_TEXT = { runMin: 'Più minuti di corsa', more: 'Correre di più', moreKm: 'Più km', moreTime: 'Più minuti', less: 'Seduta più corta', harder: 'Più intensa', easier: 'Più facile', lessWalk: 'Meno camminata', moreWalk: 'Più recupero', longerRuns: 'Frazioni più lunghe', fewerReps: 'Meno ripetizioni' };
+  const wishText = w => w.type === 'custom' ? 'Seduta scritta da te (' + w.blocks.length + ' blocchi)' : w.type === 'km' ? String(w.km).replace('.', ',') + ' km' : w.type === 'min' ? w.min + ' minuti' : w.type === 'runMin' ? 'Almeno ' + w.min + ' minuti di corsa' : WISH_TEXT[w.type] || 'Modifica';
   function timeline(session) {
     return '<div class="cxBar" aria-hidden="true">' + session.steps.map(s => '<i class="' + s.type + '" style="flex:' + s.sec + '" title="' + esc(s.label) + ' ' + fmtTime(s.sec) + '"></i>').join('') + '</div><div class="cxLegend"><span class="run">Corsa</span><span class="walk">Camminata</span><span class="fast">Veloce</span><span class="warm">Riscaldamento e defaticamento</span></div>';
   }
@@ -203,6 +203,7 @@ const RunCoach = (() => {
         save();
         // la risposta dice anche cosa è cambiato davvero nella seduta (o perché no)
         let text = answer.text;
+        if ('budget' in set && set.budget) { const pl = compute().plan; if (pl.session && pl.session.total <= set.budget * 60 && !(pl.notes || []).some(n => /adattato la seduta/.test(n))) text = 'La seduta di oggi dura già ' + Math.round(pl.session.total / 60) + ' minuti, quindi sta nei tuoi ' + set.budget + ' minuti: non la accorcio. Se invece volevi correre di più, scrivimi per esempio «vorrei almeno ' + set.budget + ' minuti di corsa».' }
         if (set.wish) { const r = compute().plan.wishResult; if (r) text += '\n\n' + (r.applied ? 'Ecco cosa cambia: ' : 'Però: ') + r.text }
         else if (set.terrain || set.variant) { const pl = compute().plan; if (pl.session) text += '\n\nLa mia proposta: ' + pl.title.replace(/^Tapis roulant: /, '') + ' (' + Math.round(pl.session.total / 60) + ' minuti con riscaldamento e defaticamento, circa ' + P.kmText(pl.session.km) + ' km).' }
         chatLog.push({ who: 'coach', text });

@@ -9,33 +9,52 @@ const CoachChat = (() => {
   ];
   // ogni intento: parole chiave (regex sul testo normalizzato) e risposta
   const INTENTS = [
+    { id: 'define', re: /\b(cos e|cosa e|cosa sono|che cos|che cosa|vuol dire|vuole dire|significa|significato)\b/, answer: define },
+    { id: 'app', re: /chi sei|come funzion|cosa (sai|puoi) fare|come (posso |si )?(registr|salv|inser|aggiung|caric)\w* (una |la |le |un |i )?(corsa|corse|uscit\w*|allenament\w*|dati)|\bgps\b|\bbackup\b|esport\w* (i |le )?(dati|corse)|da strava|screenshot/, answer: appHelp },
+    { id: 'sick', re: /raffredd|febbr|mal di testa|emicrania|nausea|influenz|mal di gola|\btosse|malat|covid|naso chiuso/, answer: sick },
+    { id: 'cycle', re: /\bciclo\b|mestru|\bperiodo del mese/, answer: cycle },
+    { id: 'sore', re: /(fanno|fa) (molto )?male (le |i |tutt\w* )?(gambe|muscoli|cosce|quadricipiti|glutei)|male (alle|ai) (gambe|muscoli|cosce)|gambe (dure|pesanti|di legno|a pezzi|rotte)|\bdoms\b/, answer: () => tired('indolenz') },
+    { id: 'comeback', re: /saltat\w*|ho perso (\w+ )?(allenament|uscit|sedut|giorn)|ferm\w* (da |per )?(una|un|due|tre|qualche|\d+) (settiman|giorn|mes)|dopo (una |la |tanta )?pausa|ricominci|riprendere a correre|tornare a correre|torno a correre|non corro da|non ho corso/, answer: comeback },
+    { id: 'form', re: /postur|appogg|tecnica|braccia|busto|falcata|cadenza|come (si )?corre (bene|correttamente)|correre (bene|correttamente)/, answer: form },
+    { id: 'music', re: /musica|cuffi|auricolar|podcast|playlist|canzon/, answer: music },
+    { id: 'cross', re: /\bpesi\b|\bforza\b|squat|addominal|potenziament|cyclette|\bbici\b|nuoto|piscina|yoga|pilates|altri sport|\bcalcio\b|palestra/, answer: cross },
+    { id: 'records', re: /record|primat|medagli|personal best|\bpb\b|miglior (tempo|prestazion|risultat)|(piu veloce|piu lunga) (che ho|di sempre|mai)|(corsa|uscita) piu (lunga|veloce) (che|di sempre|mai)|(e|stata) (la )?(mia )?(corsa|uscita) piu/, answer: records },
+    { id: 'totals', re: /quant\w* (km|chilometri|kilometri|corse|uscite|minuti|ore) (ho|abbiamo) (fatto|corso|percorso|accumulato)|in totale|\btotal\w*|quanto ho corso|questo mese/, answer: totals },
+    { id: 'timeOfDay', re: /mattina o (la )?sera|sera o (la )?mattina|a che ora|che ora|orario|meglio (correre )?(la |di )?(mattina|sera|pomeriggio)|prima di (andare a )?dormire|dopo cena|pausa pranzo/, answer: timeOfDay },
+    { id: 'motivation', re: /non ho voglia|voglia di correre|demotiv|poco motivat|senza motivazion|motivarmi|pigr|svogliat|annoi|\bnoia\b|mollare/, answer: motivation },
+    { id: 'milestone', re: /(quanto manca|quando|fra quanto|tra quanto|dopo quanto|quanto ci vuole|quanto tempo).*(di fila|senza (fermar|camminar|pause)|continu)/, answer: continuous },
+    { id: 'results', re: /(vedere|vedo|notare|noto) (i |dei )?(risultat|miglioram|progress|cambiament)|quanto (tempo )?ci (vuole|mette) (per |a )?miglior|quando (inizier\w* a |comincer\w* a )?miglior/, answer: results },
+    { id: 'sleep', re: /quanto (devo |dovrei |bisogna )?dorm|ore di sonno|il sonno (e|conta)|dormire (bene|di piu)/, answer: sleep },
+    { id: 'medical', re: /gravidanz|incinta|allatt|cardiopat|\bcuore\b|pressione|diabet|asma|\bnon sono piu giovane|(\d{2}) anni|troppo (vecchio|vecchia|anzian\w*)|sovrappes|obes|tant\w* chili|visita medica|certificato/, answer: medical },
+    { id: 'company', re: /\bamic\w*|in gruppo|di gruppo|compagn\w*|da sol\w*|\bcane\b|passeggino|fidanzat\w*|partner|mio marito|mia moglie|\bfigli/, answer: company },
+    { id: 'bye', re: /buonanotte|a domani|a dopo|ci sentiamo|alla prossima|ci vediamo|notte\b/, answer: () => ({ text: 'A presto! Quando corri, registra l’uscita con la fatica: la prossima proposta parte da lì.' }) },
+    { id: 'refresh', re: /^(ok |dai |allora |si |ora )*(vai|procedi|aggiorna\w*|ricalcol\w*|applica\w*|fallo|fai pure|conferm\w*)( pure| la seduta| il piano| la proposta| aggiorna)*[.! ]*$|\b(aggiorna|ricalcola|rifai|applica) (la seduta|il piano|la proposta)|non (e |si e )?(cambiat|aggiornat)/, answer: refresh },
     { id: 'variant', re: /\b(un altra|altra) (proposta|seduta|struttura|opzione|idea|variante)|qualcos altro|qualcosa di diverso|(cambia|varia|cambiami) (la )?(seduta|proposta|struttura)|non mi piace|diversa|alternativa/, answer: variant },
     { id: 'reset', re: /annull|torna\w* (alla|come|indietro)|proposta (originale|iniziale)|come (era )?prima|lascia (decidere|fare) (a te|al coach)|decidi tu/, answer: reset },
-    { id: 'pain', re: /dolor|male a|fa male|infortun|tendin|ginocch|caviglia|stinc|polpacc|fascite|anca|schiena/, answer: pain },
-    { id: 'budget', re: /(\d{1,3})\s*(min|minuti|')|poco tempo|di fretta|mezz ?ora|un ora/, answer: budget },
-    { id: 'tired', re: /stanc|distrutt|scarico|senza energ|pesant|dormito (male|poco)|sonno|indolenz|dolori muscolari|dolorante|acido latt/, answer: tired },
-    { id: 'great', re: /in forma|carico|benissimo|alla grande|pieno di energ|mi sento bene/, answer: great },
-    { id: 'why', re: /perche|motiv|spiega|come mai|ragion/, answer: why },
+    { id: 'pain', re: /dolor|\bmale (a|al|alla|alle|ai|agli|allo)\b|fa male|slog|storta|infortun|tendin|ginocch|caviglia|stinc|polpacc|fascite|\banca\b|schiena/, answer: pain },
     { id: 'continuous', re: /senza (camminar|fermar|pause)|corsa continua|tutta di fila|eliminare la cammin|togliere la cammin|correre di fila|non camminare/, answer: continuous },
+    { id: 'breath', re: /fiato|respir|affann|fiatone|milza|fitta/, answer: breath },
+    { id: 'budget', re: /(\d{1,3})\s*(min|minuti|')|poco tempo|di fretta|mezz ?ora|un ora/, answer: budget },
+    { id: 'tired', re: /stanc|distrutt|scarico|senza energ|debole|fiacc|spossat|giu di corda|sottotono|pesant|dormito (male|poco)|sonno|indolenz|dolori muscolari|dolorante|acido latt/, answer: tired },
+    { id: 'great', re: /in forma|carico|benissimo|alla grande|pieno di energ|mi sento bene|una bomba|una scheggia|un leone|in gran forma|mi sento forte|a mille/, answer: great },
+    { id: 'why', re: /perche|motiv|spiega|come mai|ragion/, answer: why },
     { id: 'distance', re: /(\d{1,2})\s*km|cinque chilometri|dieci chilometri|mezza maratona|maratona|gara/, answer: distance },
-    { id: 'progress', re: /come sto andando|progress|miglior|andamento|stato|livello|a che punto/, answer: progress },
+    { id: 'progress', re: /come sto andando|progress|miglior|andamento|stato di forma|livello|a che punto/, answer: progress },
     { id: 'sprint', re: /sprint|scatt|allung|veloc|ripetut|fartlek|piu forte|piu veloce/, answer: sprint },
     { id: 'repeat', re: /ripet|stessa seduta|stesso allenamento|uguale|di nuovo/, answer: repeat },
     { id: 'pace', re: /ritmo|passo|lento|piano|troppo forte|andatura|min\/km/, answer: pace },
-    { id: 'frequency', re: /quante volte|frequenz|ogni quanto|giorni di riposo|riposare|tutti i giorni|due giorni di fila|di fila/, answer: frequency },
-    { id: 'breath', re: /fiato|respir|affann|fiatone|milza|fitta/, answer: breath },
+    { id: 'frequency', re: /quante volte|quanto riposo|riposo tra|frequenz|ogni quanto|giorni di riposo|riposare|tutti i giorni|due giorni di fila|di fila/, answer: frequency },
     { id: 'walk', re: /cammin|recuper/, answer: walkQ },
-    { id: 'weather', re: /caldo|freddo|pioggia|piove|vento|estate|inverno|neve/, answer: weather },
-    { id: 'food', re: /mangi|colazion|digiun|acqua|bere|idrata|integrat/, answer: food },
-    { id: 'warm', re: /riscald|stretching|allungament|defatic|mobilita/, answer: warm },
-    { id: 'shoes', re: /scarp|abbigliam|vestit/, answer: shoes },
+    { id: 'weather', re: /caldo|freddo|pioggia|piove|vento|estate|inverno|neve|\d+ gradi|\bafa\b|umid|gelo/, answer: weather },
+    { id: 'food', re: /mangi|\bfame\b|stomaco|colazion|digiun|acqua|bere|idrata|integrat/, answer: food },
+    { id: 'warm', re: /riscald|scald|stretching|allungament|defatic|mobilita/, answer: warm },
+    { id: 'shoes', re: /scarp|abbigliam|vestit|vescic|calz(e|ini)|unghi|sfregament|irritazion/, answer: shoes },
     { id: 'weight', re: /peso|dimagr|calori|grasso/, answer: weight },
     { id: 'last', re: /ultima (corsa|uscita|volta)|com e andata|ieri come|l altra volta/, answer: lastRun },
-    { id: 'motivation', re: /non ho voglia|voglia di correre|motivaz|pigr|svogliat|annoiat|noia/, answer: motivation },
     { id: 'week', re: /settiman|programma|piano di allenamento|tabella/, answer: week },
     { id: 'plan', re: /cosa (faccio|devo fare)|prossim|oggi|domani|allenamento|seduta|consigl/, answer: plan },
     { id: 'hello', re: /^(ciao|ehi|buongiorno|buonasera|salve|hey)\b/, answer: hello },
-    { id: 'thanks', re: /grazie|perfetto|ottimo|ok\b|va bene/, answer: thanks },
+    { id: 'thanks', re: /grazie|perfetto|buonanotte|ottimo|ok\b|va bene/, answer: thanks },
   ];
   // ——— richieste che modificano la seduta (più km, meno camminata, in km invece che in minuti…) ———
   const KM = /\b(km|kilometr\w*|chilometr\w*|kilometr\w*|distanz\w*|strada)\b/, TIME = /\b(minut\w*|tempo|tempi|durata|ore|ora)\b/;
@@ -49,17 +68,20 @@ const CoachChat = (() => {
     return null;
   }
   function wishOf(t) {
+    if (/\b(e stata|stata la|ho mai|di sempre|ho fatto finora)\b|\bmia (corsa|uscita) piu/.test(t)) return null;
     if (/\bnon\b[^.]{0,20}\b(di piu|piu (km|minuti|lung|forte|intens))/.test(t)) return null;
-    const asks = /quando|fra quanto|tra quanto|riuscir|sar(o|ei) pronto|arrivo a|arrivare a/.test(t);
+    // domanda sul futuro («fra quanto arrivo a 5 km?») oppure richiesta per oggi («vorrei arrivare almeno a 25 minuti di corsa»)
+    const asks = /quando|fra quanto|tra quanto|quanto manca|manca (molto|tanto|poco)|riuscir|sar(o|ei) pronto/.test(t) || (/arriv(o|are|ero) a/.test(t) && /\?|quanto|quando/.test(t));
     let m;
     if (!asks && (m = t.match(/(\d{1,2}(?:[.,]\d{1,2})?)\s*(km|kilom|chilom)/)) && WANT.test(t)) return { type: 'km', km: +m[1].replace(',', '.') };
-    if (!asks && (m = t.match(/(\d{1,3})\s*(min|minuti|')/)) && WANT.test(t) && !/\b(solo|soltanto|massimo|al massimo|non piu di|a disposizione|ho \d)/.test(t)) return { type: 'min', min: +m[1] };
+    if (!asks && ((m = t.match(/(\d{1,3})\s*(?:min\w*|')\s*(?:di corsa|correndo|a correre|di fila|corsi)/)) || (m = t.match(/\bcorr\w*\s+(?:almeno |per |circa |tipo )*(\d{1,3})\s*(?:min\w*|')/)))) return { type: 'runMin', min: +m[1] };
+    if (!asks && (m = t.match(/(\d{1,3})\s*(min|minuti|')/)) && (WANT.test(t) || /in tutto|totali|complessiv|\b(uscita|seduta|allenamento|corsa) da \d/.test(t)) && !/\b(solo|soltanto|massimo|al massimo|non piu di|a disposizione|ho \d)/.test(t)) return { type: 'min', min: +m[1] };
     if (/(meno|ridur\w*|accorc\w*|togli\w*|diminu\w*) (la |le |di )?cammin|cammin\w* (di )?meno|camminat\w* piu cort|recuper\w* piu cort/.test(t)) return { type: 'lessWalk' };
     if (/(piu|allung\w*|aument\w*) (la |le |di )?(cammin|recuper)|cammin\w* di piu|(camminat|recuper)\w* piu lung/.test(t)) return { type: 'moreWalk' };
     if (/frazion\w* (di corsa )?piu lung|(allung|aument)\w* (le |la )?frazion|blocchi piu lung|piu a lungo di fila|corr\w* piu a lungo senza/.test(t)) return { type: 'longerRuns' };
     if (/meno (ripetiz|serie|giri|blocchi)/.test(t)) return { type: 'fewerReps' };
-    if (/piu (facile|legger|tranquill|soft|blanda|calma)|meno (intens|dur|fatic|impegnativ)|alleggerisc|alleggerir|ammorbid|semplific|vacci piano|andiamoci piano/.test(t)) return { type: 'easier' };
-    if (/piu (intens|impegnativ|tost|dura|sfidant|cattiv)|alza\w* l intensita|aument\w* l intensita|(seduta|allenamento|uscita) piu (veloce|forte)|qualcosa di piu (veloce|forte)/.test(t)) return { type: 'harder' };
+    if (/piu (facile|legger|tranquill|soft|blanda|calma)|meno (intens|dur|fatic|impegnativ)|troppo (difficil|dur|pesant|tost|impegnativ|intens)|alleggerisc|alleggerir|ammorbid|semplific|vacci piano|andiamoci piano/.test(t)) return { type: 'easier' };
+    if (/piu (intens|impegnativ|tost|dura|difficil|sfidant|cattiv)|alza\w* l intensita|aument\w* l intensita|(seduta|allenamento|uscita) piu (veloce|forte)|qualcosa di piu (veloce|forte)/.test(t)) return { type: 'harder' };
     if (/(meno|ridur\w*|accorc\w*|abbass\w*|diminu\w*) (i |il |la |le |di )?(km|kilom|chilom|minuti|tempo|corsa|ripetiz|distanz|volume|durata)|piu cort|\bdi meno\b|corr\w* meno|fare meno/.test(t)) return { type: 'less' };
     if (/\bdi piu\b|piu (km|kilom|chilom|minuti|tempo|corsa|distanz|strada|lung|lontan|volume|ripetiz|a lungo)|(aument|allung|alz)\w* (i |il |la |le )?(km|kilom|chilom|minuti|tempo|corsa|distanz|volume|durata|seduta|allenamento)|correr\w* piu\b|fare piu\b|farne di piu|mi sembra poco|e poco|troppo (facile|poco|cort)|potrei fare (di )?piu|posso fare (di )?piu/.test(t)) {
       if (asks) return null;
@@ -133,13 +155,14 @@ const CoachChat = (() => {
     if (blocks.length) return custom(t, blocks, ctx);
     // obiettivo, terreno e "oggi salto" cambiano il check-in
     if (/\b(obiettivo|traguardo|punto a|il mio scopo|vorrei arrivare|voglio arrivare)\b/.test(t)) { const g = GOAL_RE.find(([, re]) => re.test(t)); if (g) return goalSet(g[0]) }
-    { const tr = TERRAIN_RE.find(([, re]) => re.test(t)); if (tr && !wishOf(t) && !/\b(dolor|male)\b/.test(t)) return terrainSet(tr[0], ctx) }
+    if (/\b(meglio|differenza|conviene|pro e contro)\b/.test(t) && TERRAIN_RE.some(([, re]) => re.test(t)) + /asfalto|sterrat|erba|sabbia|fuori|all aperto|strada/.test(t) >= 1 && /\bo\b|oppure|rispetto|differenza|pro e contro/.test(t)) return surface(t);
+    { const tr = TERRAIN_RE.find(([, re]) => re.test(t)); if (tr && !wishOf(t) && !/\b(dolor|male|pesi|forza|squat|addominali|esercizi)\b/.test(t)) return terrainSet(tr[0], ctx) }
     if (/oggi (non (corro|esco|mi alleno|ce la faccio)|salto|riposo|passo)|salto (l uscita|la corsa|oggi)|non ho voglia di (uscire|correre) oggi/.test(t)) return { text: 'Va bene: oggi riposo. Ho messo il check-in su «Voglio riposare». Un giorno libero non cancella niente, anzi: il corpo si adatta proprio mentre recupera. Domani rivaluto la proposta.', set: { feeling: 'stop' } };
     const unit = unitOf(t), wish = wishOf(t);
     if (unit || wish) return preference(t, unit, wish, ctx);
-    const intent = INTENTS.find(i => i.re.test(t));
-    if (!intent) return { text: fallback(ctx) };
-    return intent.answer(t, ctx);
+    // un intento può rinunciare (risponde null) e lasciare il posto al successivo
+    for (const i of INTENTS) if (i.re.test(t)) { const r = i.answer(t, ctx); if (r) return r }
+    return { text: fallback(ctx) };
   }
 
   // ——— risposte ———
@@ -149,7 +172,7 @@ const CoachChat = (() => {
     if (unit) { set.unit = unit; parts.push(unit === 'km' ? 'd’ora in poi ragiono in chilometri, le sedute te le indico in km, con il tempo solo come riferimento' : 'd’ora in poi ti indico le sedute a tempo, in minuti') }
     if (wish) {
       set.wish = wish;
-      parts.push(wish.type === 'km' ? 'oggi provo a portarti a ' + String(wish.km).replace('.', ',') + ' km' : wish.type === 'min' ? 'oggi imposto la seduta su circa ' + wish.min + ' minuti' : 'per oggi ' + (unit ? 'cerco di farti ' : 'vuoi ') + WISH_ASK[wish.type]);
+      parts.push(wish.type === 'runMin' ? 'oggi punto ad almeno ' + wish.min + ' minuti di corsa' : wish.type === 'km' ? 'oggi provo a portarti a ' + String(wish.km).replace('.', ',') + ' km' : wish.type === 'min' ? 'oggi imposto la seduta su circa ' + wish.min + ' minuti' : 'per oggi ' + (unit ? 'cerco di farti ' : 'vuoi ') + WISH_ASK[wish.type]);
     }
     let text = 'Capito. ' + parts.map(x => x[0].toUpperCase() + x.slice(1)).join('. ') + '.';
     if (wish && unit === 'km' && wish.type === 'more') set.wish = { type: 'moreKm' };
@@ -159,6 +182,7 @@ const CoachChat = (() => {
     return { text, set };
   }
   function variant(t, { plan }) { if (!plan.treadmillVariant) return { text: 'Strutture alternative le preparo per il tapis roulant (dimmi «sono sul tapis roulant»). Qui puoi chiedermi di cambiare la seduta: più facile, più intensa, frazioni più lunghe, meno camminata, più km, oppure scrivimi tu i blocchi.' }; return { text: plan.treadmillVariant && plan.treadmillVariant.count < 2 ? 'Per il tuo livello di oggi questa è l’unica struttura che ti consiglio sul tapis roulant. Se vuoi, scrivimi tu i blocchi (es. «6 minuti a 7:30/km, 3 a 12:00/km, 6 a 7:30/km»).' : 'Ecco un’altra struttura.', set: { variant: 1 } } }
+  function refresh(t, { plan }) { return { text: 'Ecco la proposta di adesso: ' + plan.title + (plan.session ? ' (' + Math.round(plan.session.total / 60) + ' minuti, di cui ' + Math.round(plan.session.run / 60) + ' di corsa)' : '') + '. Se ti aspettavi un cambiamento che non vedi, dimmelo con parole tue, per esempio «vorrei 25 minuti di corsa» o «più km».', set: { refresh: true } } }
   function reset() { return { text: 'Fatto: ho tolto la richiesta di oggi e torno alla proposta che avevo calcolato io.', set: { wish: null } } }
   function goalSet(goal) {
     const names = { '10k': 'arrivare ai 10 km', '5k': 'correre 5 km', run30: 'correre 30 minuti senza fermarti', faster: 'diventare più veloce', fitness: 'stare in forma, senza fretta' };
@@ -191,8 +215,65 @@ const CoachChat = (() => {
     return { text: 'Per questa settimana: 3 uscite a giorni alterni (' + plan.when.text.toLowerCase() + ' la prima).\n' + steps.map((x, i) => '• ' + (i ? 'Poi, se va bene: ' : 'Prossima: ') + x).join('\n') + '\nNei giorni liberi va bene camminare o pedalare piano.' };
   }
   function plan(t, { plan }) {
-    return { text: plan.headline + '\n\nIn pratica: ' + plan.title + ' — ' + P().words(plan.session?.total || 0) + ' in tutto. ' + plan.when.text + '.' };
+    const km = plan.session && plan.session.km && /\b(km|chilometr\w*|kilometr\w*|distanza)\b/.test(t) ? ' Sono circa ' + P().kmText(plan.session.km) + ' km.' : '';
+    return { text: (/domani|prossim/.test(t) ? 'La prossima seduta che ti propongo (vale anche per domani, se non corri oggi): ' : '') + plan.headline + '\n\nIn pratica, la seduta: ' + plan.title + ' — ' + P().words(plan.session?.total || 0) + ' in tutto.' + km + ' ' + plan.when.text + '.' };
   }
+  // ——— definizioni, uso dell'app, salute e abitudini ———
+  function define(t, ctx) {
+    const { p, plan } = ctx;
+    if (/(ritmo|passo|corsa|andatura) (facile|lento|da conversazion)|ritmo lento|conversazion/.test(t)) return pace(t, ctx);
+    if (/prontezza/.test(t)) return { text: 'La prontezza (da 0 a 100) è la mia stima di quanto sei pronto oggi. Tiene conto dei giorni passati dall’ultima corsa, della fatica delle ultime uscite, del carico delle ultime settimane e di come ti senti nel check-in. Sotto 50 propongo solo sedute leggere o riposo.' + (plan.readiness ? ' Oggi sei a ' + plan.readiness.score + '/100.' : '') };
+    if (/livell|stadi|fase/.test(t)) { const S = p.STAGES || []; return { text: 'Il livello va da 1 a 6 e dipendono da quanto riesci a correre senza fermarti: ' + S.slice(1).map((s, i) => (i + 1) + ' ' + s.name.toLowerCase()).join(', ') + '. Si sale quando le corse diventano facili, mai per calendario.' + (p.empty ? '' : ' Tu sei al ' + p.stage + ': «' + p.stageInfo.name + '». ' + p.stageInfo.text) } }
+    if (/allung/.test(t)) return { text: 'Un allungo è un’accelerazione breve, 15–20 secondi, fino a un ritmo brillante ma rilassato: non uno sprint al massimo. Dopo recuperi completamente camminando o trottando. Serve a migliorare tecnica e velocità senza stancarti.' };
+    if (/fartlek/.test(t)) return { text: 'Fartlek vuol dire «gioco di velocità» in svedese: durante una corsa facile alterni tratti più svelti e tratti lenti, a sensazione o con riferimenti (fino a quel lampione, fino alla curva), senza tempi rigidi. È un modo leggero per abituarsi a cambiare ritmo.' };
+    if (/ripetut|interval/.test(t)) return { text: 'Le ripetute sono tratti di corsa a un ritmo stabilito ripetuti più volte, con un recupero fisso in mezzo: per esempio 4 × 3′ di corsa con 1′ di camminata. Le alternanze corsa e camminata che fai sono già ripetute.' };
+    if (/progressiv/.test(t)) return { text: 'Una corsa progressiva parte piano e accelera un po’ alla volta: l’ultima parte è la più svelta, ma sempre controllata. Insegna a gestire il ritmo e a chiudere bene.' };
+    if (/passo|ritmo|andatura|min ?\/ ?km|km ?\/ ?h/.test(t)) return { text: 'Il passo (o ritmo) è il tempo che ci metti per fare un km, in minuti al km: 7:00/km vuol dire 7 minuti per ogni km. Più è basso, più vai veloce. Sul tapis roulant si usano i km/h: km/h = 60 diviso i minuti al km, quindi 7:00/km ≈ 8,6 km/h e 6:00/km = 10 km/h.' };
+    if (/riscald|defatic/.test(t)) return warm();
+    if (/cadenza/.test(t)) return { text: 'La cadenza è il numero di passi al minuto. Non serve inseguire un numero preciso: passi corti e frequenti, con il piede che atterra sotto il corpo, sono più leggeri per le gambe di falcate lunghe.' };
+    if (/rpe|fatica percepit/.test(t)) return { text: 'La fatica che segni quando registri una corsa (facile, media, dura) è il dato più importante per me: mi dice se lo stimolo era giusto. Sii sincero: una corsa «dura» non è un fallimento, mi aiuta a calibrare la prossima.' };
+    return null;
+  }
+  function appHelp(t) {
+    if (/\bgps\b/.test(t)) return { text: 'Dalla Home tocca «Avvia corsa GPS». Qui nel coach, «Avvia con il GPS» carica anche i blocchi della seduta di oggi. Consenti la posizione al browser e tieni la pagina aperta: puoi mettere in pausa e, alla fine, rivedi i dati prima di salvare. Sul tapis roulant il GPS non serve: registra la corsa a mano.' };
+    if (/registr|salv|inser|aggiung|caric|screenshot|strava/.test(t)) return { text: 'Tocca «Registra» (in basso sul telefono, in alto da computer). Inserisci data, distanza, tempo e fatica; se vuoi aggiungi la struttura (blocchi di corsa e camminata, anche con il ritmo), il percorso, oppure uno screenshot dell’app che usi, da cui leggo io i dati. Per il tapis roulant scegli «Tapis roulant» in «Dove». A ogni corsa salvata la mia proposta si aggiorna.' };
+    if (/backup|esport/.test(t)) return { text: 'Con «Backup» in alto puoi esportare le tue corse in un file e reimportarlo, per esempio su un altro telefono. I dati restano solo sul tuo dispositivo: fai un backup ogni tanto.' };
+    return { text: 'Sono il coach di Runlog. Leggo il tuo diario (corse, blocchi, ritmi e fatica che registri) e propongo la prossima seduta, spiegandoti perché. Non uso dati esterni: più corse registri, più le proposte sono precise. Puoi chiedermi di cambiare la seduta (più km, più facile, ho solo 20 minuti, sono sul tapis roulant…) o farmi domande su ritmo, fiato, dolori, scarpe e obiettivi.' };
+  }
+  function sick(t) {
+    if (/mal di testa|emicrania|nausea/.test(t)) return { text: 'Con mal di testa forte o nausea oggi riposa. Se è leggero, bevi, mangia qualcosa e valuta una camminata o una corsa molto facile: se peggiora, fermati. Se torna spesso quando corri, parlane con il medico.' };
+    if (/febbr|influenz|covid/.test(t)) return { text: 'Con la febbre o l’influenza niente corsa: riposo completo, e riparti solo dopo almeno un giorno senza febbre, con una seduta facile e corta. Correre con la febbre può essere pericoloso per il cuore. Ho messo oggi su riposo.', set: { feeling: 'stop' } };
+    return { text: 'Regola del collo: se i sintomi sono sopra il collo (naso chiuso, raffreddore, leggero mal di gola) puoi fare una corsa facile e più corta, se te la senti. Se sono sotto il collo (tosse di petto, dolori, febbre), riposa. Nel dubbio, un giorno di riposo non ti toglie niente. Se vuoi una versione leggera dimmi «oggi più facile».' };
+  }
+  function cycle() { return { text: 'Durante il ciclo puoi correre: per molte persone una corsa facile aiuta anche con i crampi. Ascolta le sensazioni: se ti senti scarica, chiedimi «oggi più facile» o prenditi un giorno di riposo, senza sensi di colpa. Bevi un po’ di più. Se i dolori sono molto forti o insoliti, parlane con il medico.' } }
+  function comeback(t, { p }) {
+    const d = p.empty ? 0 : p.daysSince;
+    return { text: 'Saltare qualche uscita non cancella niente: una o due settimane di stop si recuperano in pochi giorni. Non provare a «recuperare» facendo di più. Riparti dalla seduta che ti propongo: tiene già conto dei giorni passati dall’ultima corsa' + (d ? ' (ora sono ' + d + ')' : '') + '. Dopo più di due settimane riparto un gradino indietro, dopo un mese ancora più cauto.' };
+  }
+  function form() { return { text: 'Tecnica e postura in pochi punti, senza ossessioni: busto dritto e appena inclinato in avanti, spalle basse e rilassate, braccia piegate a 90° che oscillano avanti e indietro, senza incrociare davanti al petto. Appoggia il piede sotto il corpo, non lontano davanti: passi corti e frequenti sono meglio di falcate lunghe. Tallone, pianta o avampiede: va bene l’appoggio che ti viene naturale, non forzarlo. Sguardo avanti, non ai piedi.' } }
+  function music() { return { text: 'Sì, la musica aiuta molto nelle uscite facili. Due accortezze: volume basso, o cuffie che lasciano le orecchie libere, per sentire auto e bici. E nelle sedute con ritmi precisi segui le sensazioni, non il tempo delle canzoni. Un podcast è perfetto per restare al ritmo da conversazione.' } }
+  function cross(t) {
+    if (/cyclette|bici|nuoto|piscina|yoga|pilates|calcio|altri sport/.test(t) && !/\bpesi\b|forza|squat|potenziament/.test(t)) return { text: 'Sì: nei giorni senza corsa cyclette, bici, nuoto o yoga leggeri vanno benissimo. Allenano il fiato e aiutano a recuperare senza i colpi della corsa sulle gambe. Tienili facili: il giorno dopo devi essere fresco per correre.' };
+    return { text: 'Sì, anzi è consigliato. 1–2 sedute di forza a settimana (squat, affondi, ponte per i glutei, sollevamenti sui polpacci, plank) riducono il rischio di infortuni e rendono la corsa più efficiente. Falle nei giorni senza corsa o dopo una corsa facile, mai prima di una seduta impegnativa. Se ti fanno venire dolori muscolari forti, il giorno dopo corri piano.' };
+  }
+  function records(t, { p }) {
+    if (p.empty) return { text: 'Non hai ancora corse registrate: dalla prima in poi tengo io i tuoi record.' };
+    const longest = p.all.reduce((a, b) => b.km > a.km ? b : a);
+    const fast = p.all.filter(a => a.km >= 1).reduce((a, b) => !a || b.pace < a.pace ? b : a, null);
+    const day = a => new Date(a.date + 'T12:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'long' });
+    let s = 'I tuoi migliori finora: uscita più lunga ' + P().kmText(longest.km) + ' km (' + day(longest) + ')' + (fast ? ', ritmo medio più veloce ' + P().paceText(fast.pace) + ' (' + day(fast) + ')' : '') + (p.cont ? ', corsa senza fermarti più lunga ' + P().words(p.cont) : '') + '.';
+    if (typeof medalRanking === 'function') {
+      const m = [[1, '1 km'], [5, '5 km'], [10, '10 km']].map(([k, l]) => { const r = medalRanking(k)[0]; return r ? l + ' in ' + P().clock(r.s) : '' }).filter(Boolean);
+      if (m.length) s += ' Migliori tempi: ' + m.join(', ') + '.';
+    }
+    return { text: s + ' Tutte le medaglie le trovi in «Attività e statistiche».' };
+  }
+  function totals(t, { p }) {
+    if (p.empty) return { text: 'Non hai ancora corse registrate.' };
+    const span = days => { const l = p.all.filter(a => a.age < days); return l.length + (l.length === 1 ? ' uscita, ' : ' uscite, ') + P().kmText(l.reduce((s, a) => s + a.km, 0)) + ' km' };
+    return { text: 'In totale: ' + p.count + ' uscite e ' + P().kmText(p.totalKm) + ' km. Ultimi 7 giorni: ' + span(7) + '. Ultimi 30 giorni: ' + span(30) + '.' };
+  }
+  function timeOfDay() { return { text: 'Il momento migliore è quello che riesci a tenere con costanza. La mattina è più facile essere regolari, e d’estate fa meno caldo; la sera il corpo è più sciolto e spesso si corre meglio. Due cose da evitare: correre nelle 2 ore dopo un pasto abbondante e, se poi fai fatica ad addormentarti, una seduta intensa a tarda sera.' } }
   function why(t, { plan, p }) {
     const lines = (plan.reasons || []).slice(0, 4).map(x => '• ' + x).join('\n');
     return { text: 'Ecco come ci sono arrivato:\n' + lines + (plan.readiness ? '\n• Prontezza di oggi: ' + plan.readiness.score + '/100' + (plan.readiness.notes.length ? ' (' + plan.readiness.notes.join(', ') + ')' : '') + '.' : '') + '\n\nIn sintesi: ' + (plan.lever ? 'cambio una sola cosa, da «' + plan.lever.from + '» a «' + plan.lever.to + '».' : 'non cambio la struttura, oggi conta consolidare.') };
@@ -272,14 +353,38 @@ const CoachChat = (() => {
     return { text: 'La camminata serve a far recuperare il cuore abbastanza da correre bene la frazione successiva. Adesso la tua è di ' + P().clock(p.ref.W || 60) + '. La riduco quando completi le frazioni facilmente; la allungo se ti serve più recupero. Cammina sempre a passo svelto, non fermarti.' };
   }
   function weather(t) {
+    const g = t.match(/(-?\d+) gradi/); if (g) t = +g[1] >= 24 ? 'caldo' : +g[1] <= 8 ? 'freddo' : t;
+    if (g && t !== 'caldo' && t !== 'freddo') return { text: 'Con ' + g[1] + ' gradi si corre benissimo: vestiti leggero, come se ci fossero 10 gradi in più, e porta acqua solo se esci per più di un’ora.' };
     if (/caldo|estate/.test(t)) return { text: 'Con il caldo: corri presto la mattina o la sera, rallenta di 15–30 s/km senza sensi di colpa, bevi prima e porta acqua se superi i 40 minuti. Se senti brividi, nausea o capogiri, fermati all’ombra.' };
     if (/freddo|inverno|neve/.test(t)) return { text: 'Con il freddo: vestiti a strati, come se ci fossero 10 gradi in più (ti scalderai). Riscaldamento più lungo, cappello e guanti. Attenzione al ghiaccio: meglio una seduta sul tapis roulant che una caduta.' };
     return { text: 'Con pioggia o vento: va benissimo correre, accorcia il giro e scegli percorsi senza buche. Con vento forte parti controvento, così torni con il vento a favore quando sei più stanco.' };
   }
-  function food() { return { text: 'Per uscite sotto l’ora non servono integratori. Mangia qualcosa di leggero 1–2 ore prima (pane e miele, una banana), bevi durante la giornata e un bicchiere d’acqua prima. Dopo la corsa acqua e un pasto normale. Non sono un nutrizionista: per esigenze specifiche chiedi a un professionista.' } }
+  function food(t) {
+    if (/digiun|stomaco vuoto/.test(t)) return { text: 'A stomaco vuoto va bene per una corsa facile sotto i 45–60 minuti, se ti senti bene: molti corrono così la mattina. Bevi un bicchiere d’acqua prima. Se ti gira la testa o ti senti senza forze, mangia qualcosa di leggero (mezza banana, una fetta biscottata) 20–30 minuti prima. Per le sedute intense o lunghe meglio aver mangiato.' };
+    if (/acqua|bere|bevi|idrata/.test(t) && !/mangi/.test(t)) return { text: 'Bevi normalmente durante la giornata e un bicchiere d’acqua prima di uscire. Sotto i 45–60 minuti non serve portare acqua (con il caldo sì). Dopo, bevi finché la sete passa: l’urina chiara è il segnale che sei idratato.' };
+    return { text: 'Per uscite sotto l’ora non servono integratori. Mangia qualcosa di leggero 1–2 ore prima (pane e miele, una banana), bevi durante la giornata e un bicchiere d’acqua prima. Dopo la corsa acqua e un pasto normale. Non sono un nutrizionista: per esigenze specifiche chiedi a un professionista.' } }
   function warm() { return { text: 'Riscaldamento: 5 minuti di camminata svelta, qualche rotazione di caviglie e anche, poi parti piano. Lo stretching statico è meglio farlo dopo, non prima. Defaticamento: 3–5 minuti di camminata, poi allungamenti leggeri di polpacci, cosce e glutei, 20–30 secondi ciascuno.' } }
-  function shoes() { return { text: 'Scarpe da corsa comode, scelte provandole (non per il marchio): devono avere un dito di spazio in punta. Si cambiano ogni 600–800 km. Vestiti tecnici, non cotone: evitano irritazioni e freddo da sudore.' } }
+  function shoes(t) {
+    if (/vescic|calz|unghi|sfregament|irritazion/.test(t)) return { text: 'Vesciche e sfregamenti di solito vengono da calze di cotone o scarpe della misura sbagliata. Usa calze tecniche senza cuciture, lascia un dito di spazio in punta e allaccia bene sul collo del piede. Sulle zone a rischio un cerotto o un po’ di vaselina prima di uscire. Non bucare le vesciche grandi: proteggile e, se si infiammano, senti il medico.' };
+    return { text: 'Scarpe da corsa comode, scelte provandole (non per il marchio): devono avere un dito di spazio in punta. Si cambiano ogni 600–800 km. Vestiti tecnici, non cotone: evitano irritazioni e freddo da sudore.' } }
   function weight(t, { p }) { return { text: 'Correre aiuta, ma per il peso conta soprattutto la costanza: 3 uscite a settimana per mesi valgono più di qualche corsa intensa. Una corsa facile di 30 minuti consuma all’incirca 1 kcal per kg di peso per km. Per un piano alimentare rivolgiti a un professionista.' } }
+  function surface(t) {
+    if (/tapis|palestra/.test(t)) return { text: 'Vanno bene entrambi. Il tapis roulant è comodo con brutto tempo o buio, ti fa tenere il ritmo preciso ed è un po’ più morbido; metti 1% di pendenza per avvicinarti alla corsa fuori. All’aperto invece alleni equilibrio e gestione del ritmo, e di solito è più piacevole. Se puoi, alterna: dimmi «sono sul tapis roulant» e adatto la seduta.' };
+    if (/pista/.test(t)) return { text: 'La pista è perfetta per le ripetute e per controllare il ritmo (400 m a giro), ma girando sempre nello stesso senso stressa un po’ caviglie e anche: cambia senso ogni tanto. Per le uscite facili meglio strada o parco.' };
+    return { text: 'Lo sterrato (parco, sentiero battuto, erba) è più morbido per articolazioni e tendini e allena l’equilibrio, ma è più irregolare: guarda dove metti i piedi. L’asfalto è regolare e veloce, ideale per tenere un ritmo preciso. Per le uscite facili lo sterrato è ottimo; con buche, radici o fango vai più piano.' };
+  }
+  function results() { return { text: 'Il fiato migliora presto: dopo 3–4 settimane di uscite regolari noterai che la stessa seduta costa meno fatica. Gambe e tendini si adattano più lentamente, in 2–3 mesi. La chiave è la costanza: 3 uscite a settimana per qualche mese valgono più di qualsiasi seduta eroica. Chiedimi «come sto andando?» per il punto sui tuoi dati.' } }
+  function sleep() { return { text: 'Il sonno è il momento in cui il corpo si adatta all’allenamento: punta a 7–9 ore. Dopo una notte corta (meno di 6 ore) meglio una seduta facile o più breve; dimmi «ho dormito poco» e la alleggerisco. Evita le sedute intense a tarda sera se poi fai fatica ad addormentarti.' } }
+  function medical(t) {
+    if (/gravidanz|incinta|allatt/.test(t)) return { text: 'In gravidanza molte persone continuano a correre, ma deve dirlo il tuo medico o la tua ostetrica, perché dipende dalla tua situazione. Se hai il via libera: solo uscite facili, al ritmo da conversazione, e ti fermi a qualsiasi segnale strano. Non posso darti indicazioni mediche.' };
+    if (/(\d{2}) anni|vecchi|anzian|giovane/.test(t)) return { text: 'Sì, si può iniziare a correre a qualsiasi età: il metodo è lo stesso, corsa e camminata con progressi graduali. Oltre i 40–50 anni, o se non fai sport da tempo, fatti fare prima una visita medica (in Italia serve comunque il certificato per le gare). Dai un giorno di riposo in più se ti senti rigido.' };
+    return { text: 'Con una condizione medica (cuore, pressione, diabete, asma, molti chili da perdere) la corsa di solito fa bene, ma prima serve il via libera del medico, che può dirti anche quali limiti tenere. Io ti propongo comunque una progressione graduale. Fermati subito in caso di dolore al petto, capogiri o fiato che non torna.' };
+  }
+  function company(t) {
+    if (/\bcane\b/.test(t)) return { text: 'Correre con il cane è bellissimo: lascialo scaldare camminando, scegli fondi morbidi e ombra, porta acqua anche per lui e occhio al caldo (i cani lo soffrono più di noi). I cuccioli e alcune razze non dovrebbero correre a lungo: chiedi al veterinario.' };
+    if (/piu (veloce|allenat|fort)|va piu|corre piu/.test(t)) return { text: 'Con chi è più veloce il rischio è correre al suo ritmo invece che al tuo. Chiedigli di adattarsi a te: per lui sarà una corsa facile, per te quella giusta. Se non è possibile, fate insieme riscaldamento e defaticamento e la parte centrale ognuno al proprio ritmo.' };
+    return { text: 'In gruppo o con un amico la corsa vola e la costanza aumenta, ed è perfetta per le uscite facili, dove il ritmo giusto è quello in cui riuscite a parlare. Da solo sei più libero di seguire la seduta precisa. Va bene alternare. Quando registri la corsa puoi segnarla «di gruppo».' };
+  }
   function hello(t, { p, plan }) { return { text: 'Ciao! ' + (p.empty ? 'Registra la prima corsa e da lì costruisco il tuo percorso.' : 'Ho analizzato le tue ultime ' + p.recent.length + ' uscite. ' + plan.headline) } }
   function thanks() { return { text: 'Quando vuoi. Dopo la corsa registrala con la fatica: la prossima proposta parte da lì.' } }
   function fallback(ctx) { return 'Non sono sicuro di aver capito. Puoi chiedermi di cambiare la seduta («vorrei correre più km», «meno camminata», «oggi 6 km», «più facile», «più intensa», «preferisco ragionare in km», «ho solo 25 minuti», «corro sul tapis roulant») oppure domande come: perché questa seduta, com’è andata l’ultima corsa, quando correrò senza camminare, ritmo, frequenza, sprint, fiato, dolori, tempi su 5 o 10 km.' }

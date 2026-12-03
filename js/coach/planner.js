@@ -430,7 +430,7 @@ const CoachPlanner = (() => {
     return plan;
   }
   // ——— richieste dell'atleta (dalla chat): una modifica per oggi, applicata solo se è prudente ———
-  const WISH_LABEL = { more: 'correre di più', moreKm: 'fare più km', moreTime: 'correre più minuti', less: 'una seduta più corta', harder: 'una seduta più intensa', easier: 'una seduta più facile', lessWalk: 'camminare meno', moreWalk: 'più recupero camminando', longerRuns: 'frazioni di corsa più lunghe', fewerReps: 'meno ripetizioni', km: 'una distanza precisa', min: 'una durata precisa' };
+  const WISH_LABEL = { more: 'correre di più', moreKm: 'fare più km', moreTime: 'correre più minuti', less: 'una seduta più corta', harder: 'una seduta più intensa', easier: 'una seduta più facile', lessWalk: 'camminare meno', moreWalk: 'più recupero camminando', longerRuns: 'frazioni di corsa più lunghe', fewerReps: 'meno ripetizioni', km: 'una distanza precisa', min: 'una durata precisa', runMin: 'più minuti di corsa' };
   const UP = ['more', 'moreKm', 'moreTime', 'harder', 'lessWalk', 'longerRuns'];
   function shapeOf(session) {
     const st = session.steps, warm = st[0]?.type === 'warm' ? st[0].sec : 0, cool = st.at(-1)?.type === 'cool' ? st.at(-1).sec : 0;
@@ -452,7 +452,8 @@ const CoachPlanner = (() => {
     if (!plan.session || plan.kind === 'rest') return result(false, 'oggi la proposta è il riposo, quindi non la modifico. Ne riparliamo alla prossima uscita.');
     const session = plan.session, sh = shapeOf(session), runPace = plan.next?.runPace || p.ref?.runPace || p.easyPace || 420;
     const oldRun = session.run, oldKm = session.km, oldTitle = plan.title;
-    const asksUp = UP.includes(w.type) || (w.type === 'km' && w.km > oldKm + .05) || (w.type === 'min' && w.min * 60 > session.total + 30);
+    const asksUp = UP.includes(w.type) || (w.type === 'km' && w.km > oldKm + .05) || (w.type === 'min' && w.min * 60 > session.total + 30) || (w.type === 'runMin' && w.min * 60 > session.run + 30);
+    if (w.type === 'runMin' && w.min * 60 <= session.run + 30) return result(false, 'la seduta di oggi ha già ' + Math.round(session.run / 60) + ' minuti di corsa, quindi sei già oltre i ' + w.min + ' che chiedi. Se vuoi ancora di più dimmi «più minuti».');
     if (asksUp) {
       if (['recovery', 'restart', 'comeback'].includes(plan.kind)) return result(false, 'oggi non aumento: ' + (plan.kind === 'recovery' ? 'è una seduta di scarico, il carico recente è già alto' : 'stai rientrando da una pausa e prima devo vedere come rispondi') + '. Se questa va bene, alla prossima ci penso.');
       if (['tired', 'sore'].includes(ctx.checkin.feeling)) return result(false, 'mi hai detto che oggi ' + (ctx.checkin.feeling === 'sore' ? 'hai i muscoli indolenziti' : 'sei stanco') + ': aumentare proprio oggi non ha senso. Riproponimelo quando ti senti bene.');
@@ -476,6 +477,13 @@ const CoachPlanner = (() => {
         case 'easier': sprint = false; W = W + 30; reps = Math.max(3, reps - 1); text = 'una ripetizione in meno e 30 secondi di camminata in più (' + clock(W) + '). Corri piano, devi poter parlare.'; break;
         case 'less': case 'fewerReps': { const reps2 = Math.max(3, Math.round(reps * .75)); if (reps2 === reps) return result(false, 'la seduta è già al minimo utile (' + reps + ' ripetizioni). Se hai poco tempo dimmi quanti minuti hai.'); text = 'ripetizioni da ' + reps + ' a ' + reps2 + ', stessa struttura.'; reps = reps2; break }
         case 'km': { const reps2 = clamp(Math.round((w.km - baseKm) / perRepKm), 3, sh.reps + 2); const capped = baseKm + reps2 * perRepKm < w.km - .2; text = 'per avvicinarti a ' + kmText(w.km) + ' km faccio ' + reps2 + ' ripetizioni (circa ' + kmText(baseKm + reps2 * perRepKm) + ' km in tutto, camminate comprese).' + (capped ? ' Di più oggi non è prudente: aumento al massimo di due ripetizioni per volta.' : ''); reps = reps2; break }
+        case 'runMin': {
+          // prima allungo un po' ogni frazione (fino a +25%), poi aggiungo ripetizioni (al massimo 2 in più)
+          const want = w.min * 60, R2 = Math.ceil(want / reps / 15) * 15;
+          if (R2 <= R * 1.25) { text = 'frazioni da ' + clock(R) + ' a ' + clock(R2) + ': in tutto ' + clock(R2 * reps) + ' di corsa.'; R = R2 }
+          else { const reps2 = Math.min(sh.reps + 2, Math.ceil(want / R)); text = reps2 * R >= want ? 'passo a ' + reps2 + ' ripetizioni: ' + clock(R * reps2) + ' di corsa in tutto.' : 'arrivo a ' + reps2 + ' ripetizioni (' + clock(R * reps2) + ' di corsa): più di due ripetizioni in più in un colpo solo non è prudente. Ci arriviamo nelle prossime uscite.'; reps = reps2 }
+          break;
+        }
         case 'min': { const reps2 = clamp(Math.round((w.min * 60 - sh.warm - sh.cool + W) / (R + W)), 3, sh.reps + 2); text = 'per stare in circa ' + w.min + ' minuti faccio ' + reps2 + ' ripetizioni.'; reps = reps2; break }
         default: return plan;
       }
@@ -491,6 +499,7 @@ const CoachPlanner = (() => {
         case 'more': case 'moreTime': case 'longerRuns': main.sec = Math.min(cap, step(oldMain + Math.max(120, oldMain * .1))); text = 'corsa principale da ' + words(oldMain) + ' a ' + words(main.sec) + ', stesso ritmo facile.'; break;
         case 'moreKm': { const k = Math.min(Math.floor(kmOf(cap) * 2) / 2, kmRound(mainKm + Math.max(.5, mainKm * .1))); main.sec = Math.round(k * runPace / 60) * 60; text = 'corsa principale da circa ' + kmText(kmRound(mainKm)) + ' a ' + kmText(k) + ' km (circa ' + words(step(main.sec)) + ' al tuo ritmo facile).'; break }
         case 'km': { const want = w.km; const k = Math.min(Math.floor(kmOf(cap) * 2) / 2, Math.max(1, want)); main.sec = Math.round(k * runPace / 60) * 60; text = (k < want - .05 ? 'oggi arrivo a ' + kmText(k) + ' km di corsa invece di ' + kmText(want) + ': più del 15–20% oltre la tua corsa più lunga recente aumenta il rischio di sovraccarico. Ci arriviamo in qualche uscita.' : 'corsa principale di ' + kmText(k) + ' km (circa ' + words(step(main.sec)) + ' al tuo ritmo facile).'); break }
+        case 'runMin': { const want = w.min * 60 - (session.run - oldMain); main.sec = step(Math.min(cap, Math.max(oldMain, want))); text = main.sec >= want ? 'corsa principale di ' + words(main.sec) + '.' : 'arrivo a ' + words(main.sec) + ' di corsa: più del 15–20% oltre la tua corsa più lunga recente non è prudente. Ci arriviamo in qualche uscita.'; break }
         case 'min': { const sec = Math.min(cap, Math.max(600, w.min * 60 - sh.warm - sh.cool)); main.sec = step(sec); text = 'corsa principale di ' + words(main.sec) + ', con riscaldamento e defaticamento sei sui ' + Math.round((session.total - oldMain + main.sec) / 60) + ' minuti.'; break }
         case 'less': case 'fewerReps': main.sec = step(Math.max(600, oldMain * .75)); text = 'corsa principale da ' + words(oldMain) + ' a ' + words(main.sec) + '.'; break;
         case 'harder':
