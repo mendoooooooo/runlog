@@ -65,8 +65,9 @@ const RunCoach = (() => {
   function mascot(cls) {
     return '<span class="' + cls + '" aria-hidden="true"><svg viewBox="0 0 64 64"><path class="m-shirt" d="M9 64c0-13 9-21 23-21s23 8 23 21z"/><path class="m-sleeve" d="M9 64c0-7 2-12 6-15l5 15zM55 64c0-7-2-12-6-15l-5 15z"/><path class="m-collar" d="M26 43.5l6 5 6-5"/><g transform="translate(26.4 50.6) scale(.5)"><path class="m-logo" d="m2 19 8-14h5L7 19zm9 0 8-14h4l-8 14z"/></g><rect class="m-skin" x="28" y="36" width="8" height="8" rx="3"/><circle class="m-skin" cx="18.4" cy="27" r="2.8"/><circle class="m-skin" cx="45.6" cy="27" r="2.8"/><circle class="m-skin" cx="32" cy="25" r="14"/><path class="m-hair" d="M18.5 22c0-9 6-14 13.5-14S45.5 13 45.5 22c-3-4-7-6-13.5-6S21.5 18 18.5 22z"/><path class="m-hair" d="M29 9.5c1.5-3.6 6.5-4.6 9.5-2.2-3 .2-5 1.2-6.2 3.2z"/><path class="m-band" d="M18.4 21.2c4-3.4 8.6-4.6 13.6-4.6s9.6 1.2 13.6 4.6l-.4 3.2c-4-3-8.4-4.2-13.2-4.2s-9.2 1.2-13.2 4.2z"/><circle class="m-eye" cx="26.5" cy="27.5" r="1.8"/><circle class="m-eye" cx="37.5" cy="27.5" r="1.8"/><circle class="m-cheek" cx="23" cy="31.5" r="2.2"/><circle class="m-cheek" cx="41" cy="31.5" r="2.2"/><path class="m-smile" d="M28.5 32q3.5 3.2 7 0"/></svg></span>';
   }
-  function msgHTML(who, text) {
-    const bubble = '<div class="cxMsg ' + who + '">' + esc(text).replace(/\n/g, '<br>') + '</div>';
+  function msgHTML(who, text, choice) {
+    const buttons = choice ? '<div class="cxChoice"><button type="button" class="cxChip yes" data-force="yes">Sì, aumenta comunque</button><button type="button" class="cxChip" data-force="no">No, va bene così</button></div>' : '';
+    const bubble = '<div class="cxMsg ' + who + '">' + esc(text).replace(/\n/g, '<br>') + buttons + '</div>';
     return who === 'coach' ? '<div class="cxLine coach">' + mascot('cxFace') + bubble + '</div>' : bubble;
   }
   function compactSteps(steps, custom) {
@@ -109,7 +110,7 @@ const RunCoach = (() => {
     return '<div class="cxTable" role="table">' + p.recent.slice(0, 10).map(a => '<button type="button" role="row" class="cxRow" data-run="' + esc(a.id) + '"><span role="cell"><b>' + P.dayLabel(a.date) + '</b><small>' + P.kmText(a.km) + ' km · ' + fmtTime(a.moving) + (a.group ? ' · gruppo' : '') + '</small></span><span role="cell">' + esc(struct(a)) + '<small>' + esc(exec(a)) + '</small></span><span role="cell" class="cxEff ' + (a.effort || '') + '">' + P.effortWord(a.effort) + '</span></button>').join('') + '</div>';
   }
   function chatHTML() {
-    return chatLog.map(m => msgHTML(m.who, m.text)).join('');
+    return chatLog.map(m => msgHTML(m.who, m.text, m.choice && pendingForce)).join('');
   }
 
   function render() {
@@ -175,13 +176,33 @@ const RunCoach = (() => {
     };
     app.querySelector('#cxAskWhy').onclick = () => ask('Perché questa seduta?');
     app.querySelectorAll('[data-ask]').forEach(b => b.onclick = () => ask(b.dataset.ask));
+    app.querySelectorAll('[data-force]').forEach(b => b.onclick = () => ask(b.dataset.force === 'yes' ? 'Sì, aumenta comunque' : 'No, va bene così'));
     app.querySelector('#cxForm').onsubmit = e => { e.preventDefault(); const i = app.querySelector('#cxInput'); if (i.value.trim()) ask(i.value.trim()); i.value = '' };
     const log = app.querySelector('#cxLog'); log.scrollTop = log.scrollHeight;
   }
   function rerender() { const y = window.scrollY; render(); window.scrollTo(0, y) }
   let busy = false;
+  // il coach ha frenato un aumento e ha chiesto «vuoi aumentare comunque?»: qui c'è la richiesta in attesa di risposta
+  let pendingForce = null;
+  function forceAnswer(text) {
+    const yes = pendingForce, t = text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+    pendingForce = null;
+    chatLog.push({ who: 'me', text });
+    if (/^(si|ok|certo|confermo|aumenta|vai|procedi|fallo)\b/.test(t)) {
+      state.checkin.wish = { ...yes, force: true }; save();
+      const { plan } = compute(), r = plan.wishResult;
+      chatLog.push({ who: 'coach', text: 'Va bene, la decisione è tua. ' + (r && r.applied ? 'Ecco cosa cambia: ' + r.text : 'Ho aggiornato la proposta qui sopra.') + (plan.session ? '\n\nOra la seduta dura ' + Math.round(plan.session.total / 60) + ' minuti, di cui ' + Math.round(plan.session.run / 60) + ' di corsa.' : '') });
+    } else chatLog.push({ who: 'coach', text: 'Perfetto, teniamo la versione prudente. Se oggi va bene, alla prossima uscita aumento io.' });
+    rerender();
+  }
   function ask(text) {
-    if (busy) return; busy = true;
+    if (busy) return;
+    if (pendingForce) {
+      const t = text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+      if (/^(si|ok|certo|confermo|aumenta|vai|procedi|fallo|no|lascia|va bene cosi|meglio di no|non importa)\b/.test(t)) return forceAnswer(text);
+      pendingForce = null;
+    }
+    busy = true;
     const log = document.getElementById('cxLog');
     chatLog.push({ who: 'me', text });
     log.insertAdjacentHTML('beforeend', msgHTML('me', text) + '<div class="cxLine coach">' + mascot('cxFace') + '<div class="cxMsg coach typing"><i></i><i></i><i></i></div></div>');
@@ -199,14 +220,24 @@ const RunCoach = (() => {
         if ('unit' in set) state.unit = set.unit;
         if ('treadmillRef' in set) state.treadmillRef = set.treadmillRef;
         if ('variant' in set) state.checkin.variant = (state.checkin.variant || 0) + set.variant;
+        const prevWish = state.checkin.wish;
         if ('wish' in set) { if (set.wish) state.checkin.wish = set.wish; else delete state.checkin.wish }
+        // una richiesta che oggi non posso applicare non deve cancellare quella di prima, che era applicata
+        let kept = null, refused = null;
+        if (set.wish && prevWish) { const r = compute().plan.wishResult; if (r && !r.applied) { refused = r; state.checkin.wish = prevWish; const r0 = compute().plan.wishResult; if (r0 && r0.applied) kept = r0; else state.checkin.wish = set.wish } }
         save();
         // la risposta dice anche cosa è cambiato davvero nella seduta (o perché no)
         let text = answer.text;
         if ('budget' in set && set.budget) { const pl = compute().plan; if (pl.session && pl.session.total <= set.budget * 60 && !(pl.notes || []).some(n => /adattato la seduta/.test(n))) text = 'La seduta di oggi dura già ' + Math.round(pl.session.total / 60) + ' minuti, quindi sta nei tuoi ' + set.budget + ' minuti: non la accorcio. Se invece volevi correre di più, scrivimi per esempio «vorrei almeno ' + set.budget + ' minuti di corsa».' }
-        if (set.wish) { const r = compute().plan.wishResult; if (r) text += '\n\n' + (r.applied ? 'Ecco cosa cambia: ' : 'Però: ') + r.text }
+        if (set.wish && kept) { const pl = compute().plan; text = 'Questa richiesta oggi non la applico: ' + refused.text + '\n\nTengo quella di prima (' + kept.label + '): ' + kept.text + '\n\nLa seduta resta di ' + Math.round(pl.session.total / 60) + ' minuti.'; if (refused.canForce) { text += '\n\nVuoi aumentare comunque?'; pendingForce = set.wish } }
+        else if (set.wish) {
+          const r = compute().plan.wishResult;
+          if (r && r.caution) text = 'Va bene, ma sii prudente: ' + r.caution + '.\n\nEcco cosa cambia: ' + r.text;
+          else if (r) text += '\n\n' + (r.applied ? 'Ecco cosa cambia: ' : 'Però: ') + r.text;
+          if (r && r.canForce) { text += '\n\nVuoi aumentare comunque?'; pendingForce = set.wish }
+        }
         else if (set.terrain || set.variant) { const pl = compute().plan; if (pl.session) text += '\n\nLa mia proposta: ' + pl.title.replace(/^Tapis roulant: /, '') + ' (' + Math.round(pl.session.total / 60) + ' minuti con riscaldamento e defaticamento, circa ' + P.kmText(pl.session.km) + ' km).' }
-        chatLog.push({ who: 'coach', text });
+        chatLog.push({ who: 'coach', text, choice: !!pendingForce });
         rerender();
       } else if (document.getElementById('cxLog')) {
         chatLog.push({ who: 'coach', text: answer.text });

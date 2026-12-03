@@ -155,7 +155,8 @@ const CoachChat = (() => {
     if (blocks.length && PAST_RE.test(t) && (blocks.length >= 2 || TERRAIN_RE[0][1].test(t))) return reference(t, blocks);
     if (blocks.length) return custom(t, blocks, ctx);
     // obiettivo, terreno e "oggi salto" cambiano il check-in
-    if (/\b(obiettivo|traguardo|punto a|il mio scopo|vorrei arrivare|voglio arrivare)\b/.test(t)) { const g = GOAL_RE.find(([, re]) => re.test(t)); if (g) return goalSet(g[0]) }
+    // «vorrei arrivare a 30 minuti senza fermarmi» è un traguardo; «vorrei arrivare ad almeno 30 minuti» (oggi) no
+    if (/\b(obiettivo|traguardo|il mio scopo)\b/.test(t) || (/\b(vorrei arrivare|voglio arrivare|punto a)\b/.test(t) && !/almeno|oggi|in questa|stavolta|questa volta|seduta|sessione|allenamento|uscita|totali|in tutto/.test(t))) { const g = GOAL_RE.find(([, re]) => re.test(t)); if (g) return goalSet(g[0]) }
     if (/\b(meglio|differenza|conviene|pro e contro)\b/.test(t) && TERRAIN_RE.some(([, re]) => re.test(t)) + /asfalto|sterrat|erba|sabbia|fuori|all aperto|strada/.test(t) >= 1 && /\bo\b|oppure|rispetto|differenza|pro e contro/.test(t)) return surface(t);
     { const tr = TERRAIN_RE.find(([, re]) => re.test(t)); if (tr && !wishOf(t) && !/\b(dolor|male|pesi|forza|squat|addominali|esercizi)\b/.test(t)) return terrainSet(tr[0], ctx) }
     if (/oggi (non (corro|esco|mi alleno|ce la faccio)|salto|riposo|passo)|salto (l uscita|la corsa|oggi)|non ho voglia di (uscire|correre) oggi/.test(t)) return { text: 'Va bene: oggi riposo. Ho messo il check-in su «Voglio riposare». Un giorno libero non cancella niente, anzi: il corpo si adatta proprio mentre recupera. Domani rivaluto la proposta.', set: { feeling: 'stop' } };
