@@ -35,7 +35,22 @@ html body .eyebrow,html body .micro{font-family:var(--sans);font-stretch:85%;fon
 /* hero */
 html body .hero{box-shadow:0 30px 60px -30px #0e160f99,0 0 0 1px #2c3a2e inset;background-image:radial-gradient(ellipse at 79% 55%,#3a4e3b 0,transparent 50%),linear-gradient(160deg,#1d2820,#141b16)}
 html body .hero h1{font-stretch:125%;font-variation-settings:'wdth' 125;font-weight:900;letter-spacing:-.055em;line-height:.9}
-html body .hero h1 i{font-style:italic;text-shadow:0 0 38px #ceff5240}
+html body .hero h1 i{font-style:italic;text-shadow:0 0 38px #ceff5240;letter-spacing:-.035em;padding-right:.06em}
+html body .hero h1 .stop{margin-left:.07em}
+html body .hero-copy{max-width:54%}
+html body .hero-index{font-family:var(--sans);font-stretch:85%;font-variation-settings:'wdth' 85;font-weight:600;letter-spacing:.18em}
+/* su schermi stretti la pista va sotto il testo, non dietro */
+@media(max-width:980px){
+  html body .hero{flex-direction:column;align-items:stretch;min-height:0;padding-bottom:46px}
+  html body .hero-copy{max-width:none}
+  html body .hero .shoe{position:relative;inset:auto;width:calc(100% + 2*clamp(26px,4vw,58px));max-width:none;height:auto;aspect-ratio:520/330;margin:-6% calc(-1*clamp(26px,4vw,58px)) 3%;display:block;overflow:visible}
+  html body .hero-index{right:auto;left:clamp(26px,4vw,58px);bottom:16px}
+}
+@media(max-width:720px){
+  html body .hero h1{font-size:clamp(40px,12.5vw,56px);margin:16px 0}
+  html body .hero p{max-width:none}
+  html body .hero .shoe{margin-top:-4%}
+}
 html body .hero p{font-size:16px}
 
 /* pannelli: profondità al posto dei soli bordi */
@@ -76,6 +91,24 @@ html body .ls .lsbadge,html body .cxBadge,html body .cxTag,html body .cxRowChips
 html body .cxSession{box-shadow:var(--lift-2)}
 html body .phaseCard{box-shadow:0 20px 40px -24px #0d150f}
 
+/* importazione da screenshot */
+.shotDrop{border:2px dashed #c9d1bb;border-radius:16px;padding:14px;display:grid;gap:12px;background:#fafbf5;transition:background .15s,border-color .15s}
+.shotDrop.over{border-color:#8fbb2c;background:#f1f9dc}
+.shotDrop .eactions{display:flex;flex-wrap:wrap;gap:8px;margin:0}
+.shotList:empty{display:none}
+.shot .shotState{display:block;font-size:11px;font-weight:700;color:var(--lime-ink);margin-top:3px}
+.ocrChoice{grid-template-columns:20px minmax(110px,170px) 1fr;column-gap:10px;row-gap:2px}
+.ocrChoice .ocrValue{grid-column:3;min-width:0}
+.ocrChoice .ocrFrom{grid-column:2/4;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.ocrWarn{background:#fff6dc;border:1px solid #f0dc9c;border-radius:12px;padding:10px 12px;margin:8px 0;font-size:14px}
+.ocrSplitList{list-style:none;padding:0;margin:0 0 16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+.ocrSplitList li{display:flex;gap:8px;align-items:baseline;background:#f3f5ec;border-radius:10px;padding:7px 10px;font-variant-numeric:tabular-nums}
+.ocrSplitList small{margin-left:auto;color:var(--muted)}
+.ocrText{margin-top:18px}
+.ocrText summary{cursor:pointer;font-weight:700}
+.ocrText textarea{width:100%;margin:8px 0;font:13px/1.4 ui-monospace,monospace}
+@media(max-width:720px){.ocrChoice{grid-template-columns:20px 1fr}.ocrChoice .ocrValue{grid-column:2}.ocrChoice .ocrFrom{grid-column:2}}
+
 .tabbar{display:none}
 @media(max-width:720px){
   .tabbar{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;z-index:45;left:10px;right:10px;bottom:max(10px,env(safe-area-inset-bottom));background:#19211c;border-radius:20px;padding:6px;box-shadow:0 18px 40px -14px #0d150fb3,0 0 0 1px #2f3d31 inset}
@@ -87,6 +120,8 @@ html body .phaseCard{box-shadow:0 20px 40px -24px #0d150f}
   html body .foot{padding-bottom:100px}
   html body #notice{bottom:calc(92px + env(safe-area-inset-bottom))}
   html body .cxNums strong{white-space:nowrap}
+  html body .ls .lshead{row-gap:10px;margin-bottom:14px}
+  html body .ls .lshead select{width:100%}
 }
 @media(prefers-reduced-motion:reduce){html body .action,html body .btn,html body .ls .coach,html body .backup{transition:none}html body .action:hover,html body .btn:hover,html body .ls .coach:hover{transform:none}}
 @media(max-width:600px){html body{background-attachment:scroll}}
