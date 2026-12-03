@@ -547,30 +547,41 @@ const CoachPlanner = (() => {
     if (tm) plan.notes = [...(plan.notes || []), 'Sul tapis roulant tieni la pendenza all’1% e cambia velocità con calma, senza salti bruschi.'];
     return result(true, 'imposto ' + steps.length + ' blocchi, ' + words(total) + ' in tutto (circa ' + kmText(km) + ' km). ' + (warn.length ? 'Il mio parere: ' + warn.join('; ') + '.' : 'Mi sembra ben calibrata per il tuo livello.'));
   }
-  // tapis roulant: cambiare velocità ogni minuto è scomodo, quindi blocchi più lunghi e un po' più lenti, stesso lavoro
+  // tapis roulant: pochi blocchi lunghi con il ritmo da impostare (es. 8′ a 7:30/km · 5′ a 12:00/km · 8′ a 7:30/km),
+  // invece di cambiare velocità ogni minuto. Per reggere blocchi più lunghi la corsa è un po' più lenta: stesso lavoro totale.
   function treadmillBlocks(plan, ctx) {
     const { p } = ctx, sh = shapeOf(plan.session);
-    if (sh.type !== 'intervals' || sh.reps < 4 || plan.kind === 'rest') return false;
-    const runPace = plan.next?.runPace || p.ref?.runPace || p.easyPace || 450;
-    const runSpeed = Math.max(6, Math.floor(36000 / (runPace * 1.06) / 5) * .5), walkSpeed = 5;
-    const totalRun = sh.R * sh.reps, totalWalk = sh.W * (sh.reps - 1);
-    let block = step(Math.min(sh.R * 2, Math.max(sh.R * 1.5, (p.cont || 0) * 1.1), 900));
-    const n = Math.max(2, Math.round(totalRun / block));
-    block = step(totalRun / n);
-    const walk = step(clamp(totalWalk / Math.max(1, n - 1) * 1.2, 120, 600));
-    if (n >= sh.reps) return false;
-    const rp = 3600 / runSpeed, wp = 3600 / walkSpeed;
-    const steps = [{ type: 'warm', sec: sh.warm || 300, label: 'Riscaldamento ' + walkSpeed + ' km/h', note: 'Camminata a ' + walkSpeed + ' km/h, pendenza 1%.', km: (sh.warm || 300) / wp }];
-    for (let i = 0; i < n; i++) {
-      steps.push({ type: 'run', sec: block, label: 'Corsa ' + runSpeed.toLocaleString('it-IT') + ' km/h', note: 'Imposta ' + runSpeed.toLocaleString('it-IT') + ' km/h (' + paceText(rp) + '): ritmo da conversazione.', km: block / rp });
-      if (i < n - 1) steps.push({ type: 'walk', sec: walk, label: 'Camminata ' + walkSpeed + ' km/h', note: 'Imposta ' + walkSpeed + ' km/h (' + paceText(wp) + ').', km: walk / wp });
-    }
-    steps.push({ type: 'cool', sec: sh.cool || 240, label: 'Defaticamento ' + walkSpeed + ' km/h', note: 'Cammina e lascia scendere il respiro.', km: (sh.cool || 240) / wp });
-    const old = plan.title;
-    plan.session = { steps, total: sum(steps.map(s => s.sec)), km: sum(steps.map(s => s.km)), run: n * block, live: steps.map(s => ({ name: s.label, seconds: Math.round(s.sec) })) };
-    plan.title = 'Tapis roulant: ' + n + ' × (' + clock(block) + ' a ' + runSpeed.toLocaleString('it-IT') + ' km/h + ' + clock(walk) + ' a ' + walkSpeed + ' km/h)';
-    plan.lever = { from: old, to: plan.title };
-    plan.notes = [...(plan.notes || []), 'Sul tapis roulant cambiare velocità ogni pochi minuti è scomodo: ho fatto blocchi più lunghi (' + n + ' invece di ' + sh.reps + ') e corsa un po’ più lenta, così lo sforzo complessivo resta quello di «' + old + '». Pendenza 1%.'];
+    if (plan.kind === 'rest') return false;
+    const easy = plan.next?.runPace || p.ref?.runPace || p.easyPace || 450;
+    const r30 = x => Math.round(x / 30) * 30, walkPace = 720;
+    const blk = (type, sec, pace, label, note) => ({ type, sec, pace, km: sec / pace, label: label + ' ' + paceText(pace), note: 'Imposta ' + speedText(pace) + ' (' + paceText(pace) + '). ' + note });
+    const short = sec => sec % 60 ? clock(sec) : sec / 60 + '′';
+    let core, why;
+    if (sh.type === 'intervals') {
+      const totalRun = sh.R * sh.reps, cap = Math.min(900, Math.max(sh.R * 2.5, (p.cont || 0) * 1.2));
+      const n = clamp(Math.ceil(totalRun / cap), 2, 4);
+      if (n >= sh.reps) return false;
+      const block = step(totalRun / n);
+      const runPace = Math.min(570, r30(easy * clamp(1 + .08 * Math.log2(block / sh.R), 1.05, 1.25)));
+      const walk = step(clamp(sh.W * (sh.reps - 1) / (n - 1) * 1.5, 180, 600));
+      core = [];
+      for (let i = 0; i < n; i++) {
+        core.push(blk('run', block, runPace, 'Corsa', i === 0 ? 'Parti tranquillo: deve sembrarti facile.' : 'Stesso ritmo, respiro regolare.'));
+        if (i < n - 1) core.push(blk('walk', walk, walkPace, 'Camminata', 'Recupero a passo svelto: il respiro deve tornare calmo.'));
+      }
+      why = 'Sul tapis roulant cambiare velocità ogni pochi minuti è scomodo: invece di ' + sh.reps + ' frazioni da ' + words(sh.R) + ' ti propongo ' + n + ' blocchi da ' + words(block) + ' a ' + paceText(runPace) + ' (più lento del tuo solito ' + paceText(easy) + ', così reggi blocchi più lunghi) e camminate da ' + words(walk) + ' a ' + paceText(walkPace) + '. Il lavoro totale resta quello di «' + plan.title + '».';
+    } else if (sh.type === 'continuous' && !sh.quality && !sh.strides) {
+      const runPace = r30(easy);
+      core = [blk('run', sh.main.sec, runPace, 'Corsa', 'Ritmo da conversazione.')];
+      why = 'Sul tapis roulant: ' + words(sh.main.sec) + ' a ' + paceText(runPace) + ', cioè ' + speedText(runPace) + ' da impostare.';
+    } else return false;
+    const steps = [blk('warm', sh.warm || 300, walkPace, 'Riscaldamento', 'Pendenza 1%.'), ...core, blk('cool', sh.cool || 240, walkPace, 'Defaticamento', 'Lascia scendere il respiro.')];
+    const old = plan.title, runSteps = steps.filter(s => s.type === 'run');
+    plan.session = { steps, total: sum(steps.map(s => s.sec)), km: sum(steps.map(s => s.km)), run: sum(runSteps.map(s => s.sec)), live: steps.map(s => ({ name: s.label, seconds: Math.round(s.sec) })), custom: true };
+    plan.title = 'Tapis roulant: ' + core.map(s => short(s.sec) + ' a ' + paceText(s.pace)).join(' · ');
+    if (sh.type === 'intervals') plan.lever = { from: old, to: plan.title };
+    plan.reasons = [...(plan.reasons || []), why];
+    plan.notes = [...(plan.notes || []), why + ' Pendenza all’1%: compensa l’assenza di vento.'];
     return true;
   }
   // preferenza: sedute espresse in km invece che in minuti

@@ -183,6 +183,7 @@ const RunCoach = (() => {
         // la risposta dice anche cosa è cambiato davvero nella seduta (o perché no)
         let text = answer.text;
         if (set.wish) { const r = compute().plan.wishResult; if (r) text += '\n\n' + (r.applied ? 'Ecco cosa cambia: ' : 'Però: ') + r.text }
+        else if (set.terrain) { const pl = compute().plan; if (pl.session) text += '\n\nLa mia proposta: ' + pl.title.replace(/^Tapis roulant: /, '') + ' (' + Math.round(pl.session.total / 60) + ' minuti con riscaldamento e defaticamento, circa ' + P.kmText(pl.session.km) + ' km).' }
         chatLog.push({ who: 'coach', text });
         rerender();
       } else if (document.getElementById('cxLog')) {
