@@ -21,9 +21,28 @@ const RunCoach = (() => {
     return s;
   }
   function save() { try { localStorage.setItem(coachKey, JSON.stringify(state)) } catch { } }
+  // riferimento per il tapis roulant: la corsa più recente registrata sul tapis roulant con il ritmo delle fasi,
+  // oppure la seduta raccontata in chat; in mancanza, i valori di partenza dell'atleta.
+  const TREADMILL_START = { source: 'start', date: '2026-12-03', blocks: [{ sec: 600, pace: 600, kind: 'walk' }, { sec: 300, pace: 360, kind: 'jog' }, { sec: 300, pace: 257, kind: 'run' }, { sec: 240, pace: 720, kind: 'walk' }, { sec: 360, pace: 600, kind: 'walk' }], total: { km: 4, sec: 1842, pace: 460 } };
+  function treadmillRefFromRuns() {
+    const list = (typeof runs !== 'undefined' ? runs : []).filter(r => r.place === 'treadmill' && (r.blocks || []).some(b => b.pace)).sort((a, b) => b.date.localeCompare(a.date));
+    const r = list[0]; if (!r) return null;
+    const groups = [];
+    for (const b of r.blocks) { const g = b.group ?? 0; (groups[g] = groups[g] || { reps: b.reps || 1, phases: [] }).phases.push(b) }
+    const blocks = [];
+    for (const g of groups.filter(Boolean)) for (let i = 0; i < g.reps; i++) for (const b of g.phases) {
+      if (!b.pace || b.type === 'rest') continue;
+      blocks.push({ sec: Math.round(b.unit === 'min' ? b.value * 60 : b.value / 1000 * b.pace), pace: b.pace, ...(b.type === 'walk' ? { kind: 'walk' } : b.type === 'fast' ? { kind: 'run' } : {}) });
+    }
+    return blocks.length ? { source: 'run', date: r.date, title: r.title, blocks, total: { km: r.km, sec: r.moving } } : null;
+  }
+  function treadmillRef() {
+    const found = [treadmillRefFromRuns(), state.treadmillRef && { source: 'chat', ...state.treadmillRef }].filter(Boolean).sort((a, b) => b.date.localeCompare(a.date));
+    return found[0] || TREADMILL_START;
+  }
   function compute() {
     const p = CoachAnalysis.profile(runs);
-    const plan = CoachPlanner.decide(p, state.checkin, { goal: state.goal, budget: state.checkin.budget, terrain: state.checkin.terrain, unit: state.unit });
+    const plan = CoachPlanner.decide(p, state.checkin, { goal: state.goal, budget: state.checkin.budget, terrain: state.checkin.terrain, unit: state.unit, variant: state.checkin.variant || 0, treadmillRef: treadmillRef() });
     return { p, plan };
   }
 
@@ -178,12 +197,14 @@ const RunCoach = (() => {
         if ('terrain' in set) state.checkin.terrain = set.terrain;
         if ('goal' in set) state.goal = set.goal;
         if ('unit' in set) state.unit = set.unit;
+        if ('treadmillRef' in set) state.treadmillRef = set.treadmillRef;
+        if ('variant' in set) state.checkin.variant = (state.checkin.variant || 0) + set.variant;
         if ('wish' in set) { if (set.wish) state.checkin.wish = set.wish; else delete state.checkin.wish }
         save();
         // la risposta dice anche cosa è cambiato davvero nella seduta (o perché no)
         let text = answer.text;
         if (set.wish) { const r = compute().plan.wishResult; if (r) text += '\n\n' + (r.applied ? 'Ecco cosa cambia: ' : 'Però: ') + r.text }
-        else if (set.terrain) { const pl = compute().plan; if (pl.session) text += '\n\nLa mia proposta: ' + pl.title.replace(/^Tapis roulant: /, '') + ' (' + Math.round(pl.session.total / 60) + ' minuti con riscaldamento e defaticamento, circa ' + P.kmText(pl.session.km) + ' km).' }
+        else if (set.terrain || set.variant) { const pl = compute().plan; if (pl.session) text += '\n\nLa mia proposta: ' + pl.title.replace(/^Tapis roulant: /, '') + ' (' + Math.round(pl.session.total / 60) + ' minuti con riscaldamento e defaticamento, circa ' + P.kmText(pl.session.km) + ' km).' }
         chatLog.push({ who: 'coach', text });
         rerender();
       } else if (document.getElementById('cxLog')) {

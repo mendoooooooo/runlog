@@ -20,6 +20,7 @@ function showEditor(existing=null) {
   <label>Peso (kg)<input type="number" name="weight" inputmode="decimal" step=".1" min="20" max="400" required placeholder="Per la stima kcal" value="${val(run.weight??(typeof runs!=='undefined'&&Array.isArray(runs)&&runs.length?runs.slice().sort((a,b)=>b.date.localeCompare(a.date))[0].weight:''))}"></label>
   <label>Sensazione<select name="effort">${[['easy','Facile'],['medium','Moderata'],['hard','Faticosa']].map(([v,t])=>'<option value="'+v+'" '+((run.effort||'medium')===v?'selected':'')+'>'+t+'</option>').join('')}</select></label>
   <label class="efull">Tipo di uscita<select name="outingType"><option value="solo" ${run.outingType!=='group'?'selected':''}>Singola</option><option value="group" ${run.outingType==='group'?'selected':''}>Di gruppo</option></select><span class="muted efine">Le uscite di gruppo possono essere selezionate rapidamente quando esporti per un amico. Le uscite precedenti sono considerate singole finché non le modifichi.</span></label>
+  <label class="efull">Dove<select name="place"><option value="outdoor" ${run.place!=='treadmill'?'selected':''}>All’aperto</option><option value="treadmill" ${run.place==='treadmill'?'selected':''}>Tapis roulant</option></select><span class="muted efine">Sul tapis roulant il percorso non serve: indica distanza e tempo che segna la macchina e, nella struttura dell’allenamento, il ritmo di ogni fase. Il coach li usa per le proposte in palestra.</span></label>
   <label class="efull">Didascalia · facoltativa<textarea name="caption" rows="2" maxlength="3000" placeholder="Com’è andata?">${val(run.caption)}</textarea></label></div><div class="etotal muted" id="pacePreview" aria-live="polite"></div></section>
   <section class="panel"><span class="eyebrow">02 / TRACCIATO</span><h2>Disegna il percorso</h2><p class="muted efine">Tocca vicino a una strada o a un sentiero. Il tracciato segue la rete mappata fino alla tappa successiva. Aggiungi punti agli incroci per scegliere il tuo giro. Controlla il percorso proposto e usa Annulla per togliere l’ultima tappa. La distanza dell’attività resta quella inserita sopra.</p><div id="photoRef"></div><div id="routeEditor"></div><div class="eactions"><button type="button" class="btn" id="routeDistance">Usa distanza del tracciato</button><span class="muted efine" id="routeHint" aria-live="polite"></span></div></section>
   <details class="panel" id="splitPanel" ${run.splits?.length?'open':''}><summary>Intertempi per chilometro</summary><p class="muted efine">Compila solo i tratti che conosci. Scrivi il passo come 5:19 (5 minuti e 19 secondi per km). Puoi lasciare vuoto qualsiasi passo, anche quello del tratto finale, oppure inserire solo il dislivello.</p><div id="splitRows"></div></details>
@@ -89,13 +90,15 @@ function showEditor(existing=null) {
   function summarize(){
     const list=[...groups.children];
     q('#routineSummary').textContent=list.length?'Sequenza · '+list.map((g,i)=>{
-      g.querySelector('strong').textContent='Blocco '+(i+1);const phases=[...g.querySelectorAll('.phase')].map(r=>names[r.querySelector('.bt').value]+' '+r.querySelector('.bv').value+' '+r.querySelector('.bu').value);
+      g.querySelector('strong').textContent='Blocco '+(i+1);const phases=[...g.querySelectorAll('.phase')].map(r=>names[r.querySelector('.bt').value]+' '+r.querySelector('.bv').value+' '+r.querySelector('.bu').value+(r.querySelector('.bp')?.value.trim()?' a '+r.querySelector('.bp').value.trim()+'/km':''));
       return (g.querySelector('.times').value||1)+' × ('+phases.join(' → ')+')'
     }).join('  /  '):'Aggiungi un blocco per iniziare.';
   }
+  // ritmo facoltativo di una fase: «6:00», «6.00» o «6» (minuti al km)
+  function phasePace(row){const v=(row.querySelector('.bp')?.value||'').trim().replace(/\s*(?:min)?\/km$/i,'').replace(/^(\d{1,2})[.,](\d{2})$/,'$1:$2');if(!v)return 0;const s=/^\d{1,2}$/.test(v)?+v*60:duration(v);return s>=120&&s<=1500?s:0}
   function addPhase(g,b={type:'run',unit:'min',value:1}){
     const row=document.createElement('div');row.className='erow phase';
-    row.innerHTML='<label>Fase<select class="bt">'+Object.entries(names).map(([v,t])=>opt(v,t,b.type)).join('')+'</select></label><label>Quantità<input class="bv" type="number" min=".01" max="500000" step=".01" required value="'+val(b.value)+'"></label><label>Unità<select class="bu">'+opt('min','Minuti',b.unit)+opt('m','Metri',b.unit)+'</select></label><button type="button" class="btn" aria-label="Rimuovi fase">×</button>';
+    row.innerHTML='<label>Fase<select class="bt">'+Object.entries(names).map(([v,t])=>opt(v,t,b.type)).join('')+'</select></label><label>Quantità<input class="bv" type="number" min=".01" max="500000" step=".01" required value="'+val(b.value)+'"></label><label>Unità<select class="bu">'+opt('min','Minuti',b.unit)+opt('m','Metri',b.unit)+'</select></label><label>Ritmo · facoltativo<input class="bp" inputmode="numeric" placeholder="es. 6:00" aria-label="Ritmo della fase in minuti al km" value="'+(b.pace?fmtTime(b.pace):'')+'"></label><button type="button" class="btn" aria-label="Rimuovi fase">×</button>';
     g.querySelector('.phases').append(row);row.querySelector('button').onclick=()=>{row.remove();if(!g.querySelector('.phase'))g.remove();summarize()};summarize();
   }
   function addGroup(phases=[{type:'run',unit:'min',value:1}],reps=1){
@@ -123,7 +126,7 @@ function showEditor(existing=null) {
     if(!form.isConnected)return;
     const fields={};for(const name of ['title','date','km','moving','elapsed','weight','effort','caption'])fields[name]=f[name].value;
     const splitData=[...splitRows.querySelectorAll('.esplit')].map(row=>({km:+row.dataset.km,seconds:duration(row.querySelector('.splitPace').value)?duration(row.querySelector('.splitPace').value)*+row.dataset.km:null,elev:row.querySelector('.splitElev').value===''?null:+row.querySelector('.splitElev').value}));
-    const blocks=[...groups.children].flatMap((g,group)=>[...g.querySelectorAll('.phase')].map(row=>({group,type:row.querySelector('.bt').value,unit:row.querySelector('.bu').value,value:+row.querySelector('.bv').value,reps:+g.querySelector('.times').value})));
+    const blocks=[...groups.children].flatMap((g,group)=>[...g.querySelectorAll('.phase')].map(row=>({group,type:row.querySelector('.bt').value,unit:row.querySelector('.bu').value,value:+row.querySelector('.bv').value,reps:+g.querySelector('.times').value,...(phasePace(row)?{pace:phasePace(row)}:{})})));
     const bests=[...q('#bestRows').children].map(row=>({km:+row.querySelector('.bd').value,seconds:duration(row.querySelector('.bs').value)}));
     try{localStorage.setItem('runlog.editor.v1',JSON.stringify({fields,run:{...run,...(timeline?{actualPhases:readMarkers()}:{}),km:+f.km.value,moving:duration(f.moving.value),elapsed:duration(f.elapsed.value),points,splits:splitData,blocks,bests}}))}catch{if(!draftWarning){toast('Bozza non salvata. Verifica lo spazio disponibile nel browser.');draftWarning=true}}
   }
@@ -142,13 +145,13 @@ function showEditor(existing=null) {
         splits.push({km:d,seconds:pace?Math.max(.001,Math.round(d*pace*1000)/1000):null,elev:elevation===''?null:+elevation});
       }
     }
-    const blocks=[...groups.children].flatMap((g,group)=>[...g.querySelectorAll('.phase')].map(row=>({group,type:row.querySelector('.bt').value,unit:row.querySelector('.bu').value,value:+row.querySelector('.bv').value,reps:+g.querySelector('.times').value})));
+    const blocks=[...groups.children].flatMap((g,group)=>[...g.querySelectorAll('.phase')].map(row=>({group,type:row.querySelector('.bt').value,unit:row.querySelector('.bu').value,value:+row.querySelector('.bv').value,reps:+g.querySelector('.times').value,...(phasePace(row)?{pace:phasePace(row)}:{})})));
     const bests=[];for(const row of q('#bestRows').children){const field=row.querySelector('.bs'),d=+row.querySelector('.bd').value,s=duration(field.value);if(!s||s>elapsed)return fail('Controlla il tempo della prestazione.',field);if(d>km+.0005)return fail('La prestazione supera la distanza dell’attività.',row.querySelector('.bd'));bests.push({km:d,seconds:s})}
     if(points.length===1)return fail('Aggiungi il punto di arrivo oppure rimuovi il punto di partenza.');
     clearTimeout(form.draftTimer);
     const preserveSamples=run.samples&&Math.abs(km-run.km)<.0001&&Math.abs(moving-run.moving)<1;
     const markers=timeline?readMarkers():null;
     if(markers&&(!markers.length||markers[0].start!==0||markers.some((p,i)=>!p.name||!Number.isInteger(p.start)||p.start>=moving||(i&&p.start<=markers[i-1].start))))return fail('Controlla i blocchi GPS: il primo parte da 0:00 e ogni altro blocco deve avere un nome e un inizio distinto prima della fine.');
-    saveRun({...(markers?{actualPhases:markers}:{}),livePlan:run.livePlan||[],samples:preserveSamples?run.samples:[],pauses:preserveSamples?run.pauses:undefined,routeBreaks:(run.routeBreaks||[]).filter(i=>i<points.length),fromGPS:run.fromGPS||false,id:run.id||(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2)),title:f.title.value.trim(),caption:f.caption.value.trim(),date:f.date.value,km,moving,elapsed,weight:+f.weight.value,effort:f.effort.value,outingType:f.outingType.value,splits,blocks,bests,points});
+    saveRun({...(markers?{actualPhases:markers}:{}),livePlan:run.livePlan||[],samples:preserveSamples?run.samples:[],pauses:preserveSamples?run.pauses:undefined,routeBreaks:(run.routeBreaks||[]).filter(i=>i<points.length),fromGPS:run.fromGPS||false,id:run.id||(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2)),title:f.title.value.trim(),caption:f.caption.value.trim(),date:f.date.value,km,moving,elapsed,weight:+f.weight.value,effort:f.effort.value,outingType:f.outingType.value,...(f.place.value==='treadmill'?{place:'treadmill'}:{}),splits,blocks,bests,points});
   };
 }

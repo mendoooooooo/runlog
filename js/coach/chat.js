@@ -9,6 +9,7 @@ const CoachChat = (() => {
   ];
   // ogni intento: parole chiave (regex sul testo normalizzato) e risposta
   const INTENTS = [
+    { id: 'variant', re: /\b(un altra|altra) (proposta|seduta|struttura|opzione|idea|variante)|qualcos altro|qualcosa di diverso|(cambia|varia|cambiami) (la )?(seduta|proposta|struttura)|non mi piace|diversa|alternativa/, answer: variant },
     { id: 'reset', re: /annull|torna\w* (alla|come|indietro)|proposta (originale|iniziale)|come (era )?prima|lascia (decidere|fare) (a te|al coach)|decidi tu/, answer: reset },
     { id: 'pain', re: /dolor|male a|fa male|infortun|tendin|ginocch|caviglia|stinc|polpacc|fascite|anca|schiena/, answer: pain },
     { id: 'budget', re: /(\d{1,3})\s*(min|minuti|')|poco tempo|di fretta|mezz ?ora|un ora/, answer: budget },
@@ -68,21 +69,55 @@ const CoachChat = (() => {
   }
   const TERRAIN_RE = [['treadmill', /tapis|tapirulan|tappeto (mobile|da corsa)|treadmill|palestra|al chiuso/], ['track', /\b(in|sulla|alla) pista\b|pista di atletica|campo di atletica|stadio/], ['hills', /salit|collin|montagn|sterrat|trail|dislivell|sentier|bosco/], ['flat', /in piano|pianeggiant|lungomare|in citta|ciclabile|asfalto|al parco/]];
   const GOAL_RE = [['10k', /10 ?km|dieci (km|chilom)/], ['5k', /5 ?km|cinque (km|chilom)/], ['run30', /30 minuti|mezz ?ora (di fila|senza)/], ['faster', /piu veloc|velocita|migliorare il (tempo|ritmo)/], ['fitness', /forma|salute|dimagr|benesser|senza fretta/]];
-  // seduta scritta a parole: «5 minuti a 8 min/km, 10 a 12 min/km, altri 5 a 8min/km», «20 min a 7,5 km/h», «2 km a 7:30/km»
+  // seduta scritta a parole, in una frase o in elenco: «5 minuti a 8 min/km, 10 a 12 min/km, altri 5 a 8min/km»,
+  // «10 minuti camminata 10:00/km», «20 min a 7,5 km/h», «2 km a 7:30/km». Ogni ritmo prende la durata scritta prima di lui.
+  // Una riga di totale («totale 4 km - 30:42 -> 7:40/km») non è un blocco: serve solo come controllo.
+  const PACE_RE = /(\d{1,2}(?:[:.,]\d{1,2})?)\s*(min\s*(?:\/|al|per|a)\s*(?:km|chilom\w*|kilom\w*)|\/\s*km|al km|km\s*\/?\s*h\b|kmh|km all ora|all ora)/g;
+  function paceOf(raw, unit) {
+    if (/h|ora/.test(unit)) { const v = +raw.replace(',', '.'); return v >= 3 && v <= 25 ? 3600 / v : 0 }
+    const [a, b] = raw.split(/[:.,]/), pace = +a * 60 + (b === undefined ? 0 : b.length === 1 ? +b * 6 : +b);
+    return pace >= 150 && pace <= 1200 ? pace : 0;
+  }
   function blocksOf(t) {
-    const out = [];
-    const re = /(\d{1,3}(?:[.,]\d{1,2})?)\s*(min\w*|km|chilom\w*|kilom\w*)?\s*(?:a|al|@|di|con)\s*(?:un |una )?(?:ritmo |passo |velocita |andatura )?(?:di )?(\d{1,2}(?:[:.,]\d{1,2})?)\s*(min\s*(?:\/|al|per|a)\s*(?:km|chilom\w*|kilom\w*)|\/\s*km|al km|(?:km\s*\/?\s*h|kmh|km all ora|all ora))/g;
-    for (const m of t.matchAll(re)) {
-      const raw = m[3], speed = /h|ora/.test(m[4]);
-      let pace;
-      if (speed) { const v = +raw.replace(',', '.'); if (!(v >= 3 && v <= 25)) continue; pace = 3600 / v }
-      else { const [a, b] = raw.split(/[:.,]/); pace = +a * 60 + (b === undefined ? 0 : b.length === 1 ? +b * 6 : +b); if (!(pace >= 150 && pace <= 1200)) continue }
-      const n = +m[1].replace(',', '.'), isKm = m[2] && /^(km|chilom|kilom)/.test(m[2]);
-      const sec = isKm ? n * pace : n * 60;
+    const out = [], total = {};
+    let from = 0;
+    for (const m of t.matchAll(PACE_RE)) {
+      const before = t.slice(from, m.index); from = m.index + m[0].length;
+      const pace = paceOf(m[1], m[2]); if (!pace) continue;
+      if (/total|in tutto|media|complessiv|riepilog/.test(before)) {
+        const km = before.match(/(\d{1,2}(?:[.,]\d{1,2})?)\s*(km|chilom|kilom)/), tm = before.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+        if (km) total.km = +km[1].replace(',', '.');
+        if (tm) total.sec = tm[3] ? +tm[1] * 3600 + +tm[2] * 60 + +tm[3] : +tm[1] * 60 + +tm[2];
+        total.pace = Math.round(pace); continue;
+      }
+      // durata: minuti («10 minuti», «10'», o solo «10»), oppure una distanza («2 km»)
+      const d = before.match(/(\d{1,3}(?:[.,]\d{1,2})?)\s*(min\w*|km\b|chilom\w*|kilom\w*)?/);
+      if (!d) continue;
+      const n = +d[1].replace(',', '.'), sec = d[2] && /^(km|chilom|kilom)/.test(d[2]) ? n * pace : n * 60;
       if (!(sec >= 30 && sec <= 3 * 3600)) continue;
-      out.push({ sec: Math.round(sec), pace: Math.round(pace) });
+      const kind = /cammin|passeggi|walk/.test(before) ? 'walk' : /corsett|jog|trott|lent/.test(before) ? 'jog' : /corsa|corr|run|sprint|veloc|ripetut/.test(before) ? 'run' : null;
+      out.push({ sec: Math.round(sec), pace: Math.round(pace), ...(kind ? { kind } : {}) });
     }
+    if (out.length && (total.km || total.sec)) out.total = total;
     return out;
+  }
+  // la seduta raccontata è già stata fatta: diventa il riferimento per il tapis roulant
+  const PAST_RE = /ultima volta|l altra volta|ho fatto|avevo fatto|ho corso|ieri|la scorsa|di solito|solitamente|faccio sempre|l ultima seduta/;
+  function reference(t, blocks) {
+    const walk = b => b.kind === 'walk' || (!b.kind && b.pace >= 540), mins = s => Math.round(s / 60);
+    const ws = blocks.filter(walk), rs = blocks.filter(b => !walk(b));
+    const km = blocks.reduce((a, b) => a + b.sec / b.pace, 0), sec = blocks.reduce((a, b) => a + b.sec, 0);
+    const speed = pace => (Math.round(36000 / pace) / 10).toLocaleString('it-IT') + ' km/h';
+    let text = 'Ricevuto, la salvo come tua seduta di riferimento in palestra: ' + mins(sec) + ' minuti, circa ' + P().kmText(km) + ' km';
+    const tot = blocks.total;
+    if (tot && tot.km && Math.abs(tot.km - km) > .3) text += ' (tu indichi ' + P().kmText(tot.km) + ' km: tengo buono il tuo totale, la differenza viene da arrotondamenti di velocità)';
+    text += '. ';
+    if (rs.length) text += 'Di corsa ' + mins(rs.reduce((a, b) => a + b.sec, 0)) + ' minuti: ' + rs.map(b => mins(b.sec) + '′ a ' + P().paceText(b.pace) + ' (' + speed(b.pace) + ')').join(', ') + '. ';
+    if (ws.length) text += 'Camminata ' + mins(ws.reduce((a, b) => a + b.sec, 0)) + ' minuti tra ' + P().paceText(Math.min(...ws.map(b => b.pace))) + ' e ' + P().paceText(Math.max(...ws.map(b => b.pace))) + '. ';
+    const fast = rs.length > 1 && Math.min(...rs.map(b => b.pace)) < Math.max(...rs.map(b => b.pace)) * .88;
+    if (fast) text += 'Il blocco a ' + P().paceText(Math.min(...rs.map(b => b.pace))) + ' è un ritmo davvero sostenuto: lo tengo come tuo ritmo veloce, da usare poco e con recuperi. ';
+    text += 'Da adesso le proposte sul tapis roulant partono dai tuoi ritmi, non da quelli stimati all’aperto. Se vuoi che conti anche nel carico settimanale, registrala nel diario.';
+    return { text, set: { treadmillRef: { blocks: blocks.map(b => ({ ...b })), total: tot || null, date: dayKey(new Date()) }, terrain: 'treadmill' } };
   }
   function custom(t, blocks, ctx) {
     const tr = TERRAIN_RE.find(([, re]) => re.test(t));
@@ -94,6 +129,7 @@ const CoachChat = (() => {
   function reply(text, ctx) {
     const t = norm(text);
     const blocks = blocksOf(t);
+    if (blocks.length && PAST_RE.test(t) && (blocks.length >= 2 || TERRAIN_RE[0][1].test(t))) return reference(t, blocks);
     if (blocks.length) return custom(t, blocks, ctx);
     // obiettivo, terreno e "oggi salto" cambiano il check-in
     if (/\b(obiettivo|traguardo|punto a|il mio scopo|vorrei arrivare|voglio arrivare)\b/.test(t)) { const g = GOAL_RE.find(([, re]) => re.test(t)); if (g) return goalSet(g[0]) }
@@ -122,6 +158,7 @@ const CoachChat = (() => {
     if (!p.empty && unit === 'km' && p.stage <= 3) text += ' Finché alterni corsa e camminata gli intervalli restano a tempo, ma ti dico quanti metri sono.';
     return { text, set };
   }
+  function variant(t, { plan }) { if (!plan.treadmillVariant) return { text: 'Strutture alternative le preparo per il tapis roulant (dimmi «sono sul tapis roulant»). Qui puoi chiedermi di cambiare la seduta: più facile, più intensa, frazioni più lunghe, meno camminata, più km, oppure scrivimi tu i blocchi.' }; return { text: plan.treadmillVariant && plan.treadmillVariant.count < 2 ? 'Per il tuo livello di oggi questa è l’unica struttura che ti consiglio sul tapis roulant. Se vuoi, scrivimi tu i blocchi (es. «6 minuti a 7:30/km, 3 a 12:00/km, 6 a 7:30/km»).' : 'Ecco un’altra struttura.', set: { variant: 1 } } }
   function reset() { return { text: 'Fatto: ho tolto la richiesta di oggi e torno alla proposta che avevo calcolato io.', set: { wish: null } } }
   function goalSet(goal) {
     const names = { '10k': 'arrivare ai 10 km', '5k': 'correre 5 km', run30: 'correre 30 minuti senza fermarti', faster: 'diventare più veloce', fitness: 'stare in forma, senza fretta' };
