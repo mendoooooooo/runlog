@@ -9,6 +9,7 @@ const CoachChat = (() => {
   ];
   // ogni intento: parole chiave (regex sul testo normalizzato) e risposta
   const INTENTS = [
+    { id: 'unchanged', re: /\b(e |ancora |sempre )?rimast[ao]\b|non (vedo|noto) (nessun\w* |il |la |alcun\w* |le )?(cambiament|differenz|modific)|non (e |si e )?(cambiat|aggiornat|modificat)|non (cambia|e cambiato) (niente|nulla)|non hai cambiato|\be (sempre |ancora )?(uguale|identic\w*|la stessa|lo stesso)\b|\bma e (ancora |sempre )?(a )?\d+|sempre \d+ minuti|non funziona/, answer: unchanged },
     { id: 'define', re: /\b(cos e|cosa e|cosa sono|che cos|che cosa|vuol dire|vuole dire|significa|significato)\b/, answer: define },
     { id: 'app', re: /chi sei|come funzion|cosa (sai|puoi) fare|come (posso |si )?(registr|salv|inser|aggiung|caric)\w* (una |la |le |un |i )?(corsa|corse|uscit\w*|allenament\w*|dati)|\bgps\b|\bbackup\b|esport\w* (i |le )?(dati|corse)|da strava|screenshot/, answer: appHelp },
     { id: 'sick', re: /raffredd|febbr|mal di testa|emicrania|nausea|influenz|mal di gola|\btosse|malat|covid|naso chiuso/, answer: sick },
@@ -182,8 +183,16 @@ const CoachChat = (() => {
     return { text, set };
   }
   function variant(t, { plan }) { if (!plan.treadmillVariant) return { text: 'Strutture alternative le preparo per il tapis roulant (dimmi «sono sul tapis roulant»). Qui puoi chiedermi di cambiare la seduta: più facile, più intensa, frazioni più lunghe, meno camminata, più km, oppure scrivimi tu i blocchi.' }; return { text: plan.treadmillVariant && plan.treadmillVariant.count < 2 ? 'Per il tuo livello di oggi questa è l’unica struttura che ti consiglio sul tapis roulant. Se vuoi, scrivimi tu i blocchi (es. «6 minuti a 7:30/km, 3 a 12:00/km, 6 a 7:30/km»).' : 'Ecco un’altra struttura.', set: { variant: 1 } } }
+  // «ma è rimasta a 21»: dico com'è la seduta adesso e, se una richiesta non è passata, perché
+  function unchanged(t, { plan }) {
+    const now = plan.session ? ' (' + Math.round(plan.session.total / 60) + ' minuti, di cui ' + Math.round(plan.session.run / 60) + ' di corsa)' : '';
+    const r = plan.wishResult;
+    if (r && !r.applied) return { text: 'Hai ragione, non l’ho cambiata: ' + r.text + '\n\nLa seduta resta: ' + plan.title + now + '.', set: { refresh: true } };
+    if (r && r.applied) return { text: 'Adesso la seduta è: ' + plan.title + now + '. La tua richiesta (' + r.label + ') è applicata: ' + r.text + ' Se i numeri qui sopra non sono questi, ricarica la pagina.', set: { refresh: true } };
+    return { text: 'Per oggi non ho richieste tue in sospeso, quindi la seduta è quella calcolata da me: ' + plan.title + now + '. Dimmi cosa vuoi cambiare, per esempio «25 minuti in tutto», «più corsa» o «più facile».', set: { refresh: true } };
+  }
   function refresh(t, { plan }) { return { text: 'Ecco la proposta di adesso: ' + plan.title + (plan.session ? ' (' + Math.round(plan.session.total / 60) + ' minuti, di cui ' + Math.round(plan.session.run / 60) + ' di corsa)' : '') + '. Se ti aspettavi un cambiamento che non vedi, dimmelo con parole tue, per esempio «vorrei 25 minuti di corsa» o «più km».', set: { refresh: true } } }
-  function reset() { return { text: 'Fatto: ho tolto la richiesta di oggi e torno alla proposta che avevo calcolato io.', set: { wish: null } } }
+  function reset() { return { text: 'Fatto: ho tolto le richieste di oggi (anche il limite di tempo) e torno alla proposta che avevo calcolato io.', set: { wish: null, budget: 0 } } }
   function goalSet(goal) {
     const names = { '10k': 'arrivare ai 10 km', '5k': 'correre 5 km', run30: 'correre 30 minuti senza fermarti', faster: 'diventare più veloce', fitness: 'stare in forma, senza fretta' };
     return { text: 'Segnato: il tuo traguardo è ' + names[goal] + '. Da adesso il percorso e le stime puntano lì.', set: { goal } };
