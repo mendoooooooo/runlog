@@ -707,12 +707,12 @@ const CoachPlanner = (() => {
   const tmPace = (s, pace) => { s.pace = pace; s.label = s.label.replace(/\d+:\d\d\/km/, paceText(pace)); s.note = s.note.replace(/^Imposta [^)]*\)\. /, 'Imposta ' + speedText(pace) + ' (' + paceText(pace) + '). '); return s };
   const m30 = x => Math.max(60, Math.round(x / 30) * 30);
   // porta la durata totale verso «want» secondi: prima riscaldamento e defaticamento, poi i blocchi
-  function tmFit(steps, want, addRun) {
+  function tmFit(steps, want, addRun, share = .5) {
     const warm = steps.find(s => s.type === 'warm'), cool = steps.find(s => s.type === 'cool');
     const runs = steps.filter(s => s.type === 'run' || s.type === 'fast'), total = () => sum(steps.map(s => s.sec));
     let diff = want - total();
     if (diff > 0) {
-      if (addRun > 0) { const extra = Math.min(addRun, diff * .5), run = sum(runs.map(s => s.sec)); runs.forEach(s => { s.sec = m30(s.sec * (1 + extra / run)) }); diff = want - total() }
+      if (addRun > 0) { const extra = Math.min(addRun, diff * share), run = sum(runs.map(s => s.sec)); runs.forEach(s => { s.sec = m30(s.sec * (1 + extra / run)) }); diff = want - total() }
       if (diff > 0) { const a = Math.round(diff / 2 / 30) * 30; if (warm) warm.sec += a; if (cool) cool.sec += Math.max(0, diff - a) }
     } else if (diff < 0) {
       for (const s of [cool, warm]) if (s && diff < 0) { const cut = Math.min(-diff, s.sec - (s === warm ? 180 : 120)); if (cut > 0) { s.sec -= cut; diff += cut } }
@@ -746,9 +746,10 @@ const CoachPlanner = (() => {
       case 'min': {
         const want = w.min * 60;
         if (Math.abs(want - old.total) < 60) return result(false, 'la seduta dura già circa ' + Math.round(old.total / 60) + ' minuti.');
-        tmFit(steps, want, want > old.total ? capOk - oldRun : 0);
+        // dopo «aumenta comunque» tutto il tempo in più diventa corsa
+        tmFit(steps, want, want > old.total ? (w.force ? want - old.total : capOk - oldRun) : 0, w.force ? 1 : .5);
         const run = runNow(); limited = !!no && want > old.total;
-        text = 'ora dura circa ' + Math.round(totalNow() / 60) + ' minuti' + (want > old.total ? (run > oldRun ? ': ' + Math.round((run - oldRun) / 60) + ' minuti di corsa in più e il resto camminata svelta.' : ': il tempo in più è camminata svelta (riscaldamento e defaticamento più lunghi).') + (no ? ' Più corsa di così oggi no, perché ' + because + '.' : '') : ': ho accorciato riscaldamento e defaticamento' + (run < oldRun ? ' e i blocchi.' : '.'));
+        text = 'ora dura circa ' + Math.round(totalNow() / 60) + ' minuti' + (want > old.total ? (run - oldRun >= want - old.total - 30 ? ': tutto il tempo in più è corsa (' + Math.round((run - oldRun) / 60) + ' minuti).' : run > oldRun ? ': ' + Math.round((run - oldRun) / 60) + ' minuti di corsa in più e il resto camminata svelta.' : ': il tempo in più è camminata svelta (riscaldamento e defaticamento più lunghi).') + (no ? ' Più corsa di così oggi no, perché ' + because + '.' : '') : ': ho accorciato riscaldamento e defaticamento' + (run < oldRun ? ' e i blocchi.' : '.'));
         break;
       }
       case 'runMin': {

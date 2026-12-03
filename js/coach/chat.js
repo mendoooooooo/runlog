@@ -20,7 +20,7 @@ const CoachChat = (() => {
     { id: 'music', re: /musica|cuffi|auricolar|podcast|playlist|canzon/, answer: music },
     { id: 'cross', re: /\bpesi\b|\bforza\b|squat|addominal|potenziament|cyclette|\bbici\b|nuoto|piscina|yoga|pilates|altri sport|\bcalcio\b|palestra/, answer: cross },
     { id: 'records', re: /record|primat|medagli|personal best|\bpb\b|miglior (tempo|prestazion|risultat)|(piu veloce|piu lunga) (che ho|di sempre|mai)|(corsa|uscita) piu (lunga|veloce) (che|di sempre|mai)|(e|stata) (la )?(mia )?(corsa|uscita) piu/, answer: records },
-    { id: 'totals', re: /quant\w* (km|chilometri|kilometri|corse|uscite|minuti|ore) (ho|abbiamo) (fatto|corso|percorso|accumulato)|in totale|\btotal\w*|quanto ho corso|questo mese/, answer: totals },
+    { id: 'totals', re: /quant\w* (km|chilometri|kilometri|corse|uscite|minuti|ore) (ho|abbiamo) (fatto|corso|percorso|accumulato)|(km|chilometri|uscite|corse) (in )?total\w*|total\w* (dei |di )?(km|chilometri|uscite|corse)|quanto ho corso|questo mese/, answer: totals },
     { id: 'timeOfDay', re: /mattina o (la )?sera|sera o (la )?mattina|a che ora|che ora|orario|meglio (correre )?(la |di )?(mattina|sera|pomeriggio)|prima di (andare a )?dormire|dopo cena|pausa pranzo/, answer: timeOfDay },
     { id: 'motivation', re: /non ho voglia|voglia di correre|demotiv|poco motivat|senza motivazion|motivarmi|pigr|svogliat|annoi|\bnoia\b|mollare/, answer: motivation },
     { id: 'milestone', re: /(quanto manca|quando|fra quanto|tra quanto|dopo quanto|quanto ci vuole|quanto tempo).*(di fila|senza (fermar|camminar|pause)|continu)/, answer: continuous },
@@ -76,7 +76,7 @@ const CoachChat = (() => {
     let m;
     if (!asks && (m = t.match(/(\d{1,2}(?:[.,]\d{1,2})?)\s*(km|kilom|chilom)/)) && WANT.test(t)) return { type: 'km', km: +m[1].replace(',', '.') };
     if (!asks && ((m = t.match(/(\d{1,3})\s*(?:min\w*|')\s*(?:di corsa|correndo|a correre|di fila|corsi)/)) || (m = t.match(/\bcorr\w*\s+(?:almeno |per |circa |tipo )*(\d{1,3})\s*(?:min\w*|')/)))) return { type: 'runMin', min: +m[1] };
-    if (!asks && (m = t.match(/(\d{1,3})\s*(min|minuti|')/)) && (WANT.test(t) || /in tutto|totali|complessiv|\b(uscita|seduta|allenamento|corsa) da \d/.test(t)) && !/\b(solo|soltanto|massimo|al massimo|non piu di|a disposizione|ho \d)/.test(t)) return { type: 'min', min: +m[1] };
+    if (!asks && (m = t.match(/(\d{1,3})\s*(min|minuti|')/)) && (WANT.test(t) || /in tutto|total[ei]|complessiv|durat\w*|deve (essere|durare)|dev essere|\b(uscita|seduta|allenamento|corsa|sessione) da \d/.test(t)) && !/\b(solo|soltanto|massimo|al massimo|non piu di|a disposizione|ho \d)/.test(t)) return { type: 'min', min: +m[1] };
     if (/(meno|ridur\w*|accorc\w*|togli\w*|diminu\w*) (la |le |di )?cammin|cammin\w* (di )?meno|camminat\w* piu cort|recuper\w* piu cort/.test(t)) return { type: 'lessWalk' };
     if (/(piu|allung\w*|aument\w*) (la |le |di )?(cammin|recuper)|cammin\w* di piu|(camminat|recuper)\w* piu lung/.test(t)) return { type: 'moreWalk' };
     if (/frazion\w* (di corsa )?piu lung|(allung|aument)\w* (le |la )?frazion|blocchi piu lung|piu a lungo di fila|corr\w* piu a lungo senza/.test(t)) return { type: 'longerRuns' };

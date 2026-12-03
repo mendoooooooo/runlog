@@ -163,7 +163,7 @@ const RunCoach = (() => {
   function bind(plan, p) {
     const app = document.getElementById('app');
     app.querySelectorAll('[data-feeling]').forEach(b => b.onclick = () => { state.checkin.feeling = b.dataset.feeling; save(); rerender() });
-    app.querySelectorAll('[data-budget]').forEach(b => b.onclick = () => { state.checkin.budget = +b.dataset.budget; save(); rerender() });
+    app.querySelectorAll('[data-budget]').forEach(b => b.onclick = () => { state.checkin.budget = +b.dataset.budget; if (state.checkin.budget && state.checkin.wish && ['min', 'runMin', 'more', 'moreTime', 'moreKm', 'km', 'longerRuns'].includes(state.checkin.wish.type)) delete state.checkin.wish; save(); rerender() });
     app.querySelectorAll('[data-terrain]').forEach(b => b.onclick = () => { state.checkin.terrain = b.dataset.terrain; save(); rerender() });
     app.querySelectorAll('[data-unit]').forEach(b => b.onclick = () => { state.unit = b.dataset.unit; save(); rerender() });
     const wishOff = app.querySelector('#cxWishOff'); if (wishOff) wishOff.onclick = () => { delete state.checkin.wish; save(); rerender() };
@@ -189,7 +189,7 @@ const RunCoach = (() => {
     pendingForce = null;
     chatLog.push({ who: 'me', text });
     if (/^(si|ok|certo|confermo|aumenta|vai|procedi|fallo)\b/.test(t)) {
-      state.checkin.wish = { ...yes, force: true }; save();
+      state.checkin.wish = { ...yes, force: true }; state.checkin.budget = 0; save();
       const { plan } = compute(), r = plan.wishResult;
       chatLog.push({ who: 'coach', text: 'Va bene, la decisione è tua. ' + (r && r.applied ? 'Ecco cosa cambia: ' + r.text : 'Ho aggiornato la proposta qui sopra.') + (plan.session ? '\n\nOra la seduta dura ' + Math.round(plan.session.total / 60) + ' minuti, di cui ' + Math.round(plan.session.run / 60) + ' di corsa.' : '') });
     } else chatLog.push({ who: 'coach', text: 'Perfetto, teniamo la versione prudente. Se oggi va bene, alla prossima uscita aumento io.' });
@@ -213,7 +213,12 @@ const RunCoach = (() => {
       busy = false;
       if (answer.set) {
         const set = answer.set;
-        if ('budget' in set) state.checkin.budget = set.budget;
+        // vale l'ultima cosa detta: una durata chiesta sostituisce i «minuti a disposizione» e viceversa
+        const DUR = ['min', 'runMin', 'more', 'moreTime', 'moreKm', 'km', 'longerRuns'];
+        if (set.wish && DUR.includes(set.wish.type)) state.checkin.budget = 0;
+        if ('budget' in set) { state.checkin.budget = set.budget; if (set.budget && state.checkin.wish && DUR.includes(state.checkin.wish.type)) delete state.checkin.wish }
+        // se oggi hai già scelto di aumentare comunque, la nuova richiesta di durata vale allo stesso modo
+        if (set.wish && state.checkin.wish?.force && DUR.includes(set.wish.type)) set.wish = { ...set.wish, force: true };
         if ('feeling' in set) state.checkin.feeling = set.feeling;
         if ('terrain' in set) state.checkin.terrain = set.terrain;
         if ('goal' in set) state.goal = set.goal;
