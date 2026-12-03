@@ -17,12 +17,13 @@ const RunCoach = (() => {
     const today = dayKey(new Date());
     if (!s.checkin || s.checkin.date !== today) s.checkin = { date: today, feeling: 'normal', budget: 0, terrain: 'flat' };
     s.goal = GOALS.some(g => g[0] === s.goal) ? s.goal : 'auto';
+    s.unit = s.unit === 'km' ? 'km' : 'time';
     return s;
   }
   function save() { try { localStorage.setItem(coachKey, JSON.stringify(state)) } catch { } }
   function compute() {
     const p = CoachAnalysis.profile(runs);
-    const plan = CoachPlanner.decide(p, state.checkin, { goal: state.goal, budget: state.checkin.budget, terrain: state.checkin.terrain });
+    const plan = CoachPlanner.decide(p, state.checkin, { goal: state.goal, budget: state.checkin.budget, terrain: state.checkin.terrain, unit: state.unit });
     return { p, plan };
   }
 
@@ -49,8 +50,9 @@ const RunCoach = (() => {
     const bubble = '<div class="cxMsg ' + who + '">' + esc(text).replace(/\n/g, '<br>') + '</div>';
     return who === 'coach' ? '<div class="cxLine coach">' + mascot('cxFace') + bubble + '</div>' : bubble;
   }
-  function compactSteps(steps) {
+  function compactSteps(steps, custom) {
     const out = [];
+    if (custom) return steps.slice();
     for (let i = 0; i < steps.length;) {
       const a = steps[i], b = steps[i + 1];
       if (a.type === 'run' && b && b.type === 'walk') {
@@ -65,11 +67,15 @@ const RunCoach = (() => {
     return out;
   }
   function stepsHTML(session) {
-    return '<ol class="cxSteps">' + compactSteps(session.steps).map(s => {
-      if (s.group) return '<li class="grp"><span class="cxTag run">× ' + s.n + '</span><div><b>' + P.clock(s.run.sec) + ' corsa + ' + P.clock(s.walk.sec) + ' camminata</b><small>' + (s.tail ? 'L’ultima frazione di corsa finisce senza camminata. ' : '') + (s.run.note || 'Ritmo facile, da conversazione.') + '</small></div><span class="cxDur">' + fmtTime(s.n * s.run.sec + (s.tail ? s.n - 1 : s.n) * s.walk.sec) + '</span></li>';
-      return '<li><span class="cxTag ' + s.type + '">' + ({ warm: 'Inizio', cool: 'Fine', run: 'Corsa', walk: 'Cammino', fast: 'Veloce' })[s.type] + '</span><div><b>' + esc(s.label) + '</b>' + (s.note ? '<small>' + esc(s.note) + '</small>' : '') + '</div><span class="cxDur">' + fmtTime(s.sec) + '</span></li>';
+    return '<ol class="cxSteps">' + compactSteps(session.steps, session.custom).map(s => {
+      if (s.group) return '<li class="grp"><span class="cxTag run">× ' + s.n + '</span><div><b>' + P.clock(s.run.sec) + ' corsa + ' + P.clock(s.walk.sec) + ' camminata</b><small>' + (s.tail ? 'L’ultima frazione di corsa finisce senza camminata. ' : '') + (s.run.note || 'Ritmo facile, da conversazione.') + '</small></div><span class="cxDur">' + (s.run.km ? kmShort(s.run.km) + '<small>a frazione</small>' : fmtTime(s.n * s.run.sec + (s.tail ? s.n - 1 : s.n) * s.walk.sec)) + '</span></li>';
+      return '<li><span class="cxTag ' + s.type + '">' + ({ warm: 'Inizio', cool: 'Fine', run: 'Corsa', walk: 'Cammino', fast: 'Veloce' })[s.type] + '</span><div><b>' + esc(s.label) + '</b>' + (s.note ? '<small>' + esc(s.note) + '</small>' : '') + '</div><span class="cxDur">' + (s.km && s.type !== 'warm' && s.type !== 'cool' ? kmShort(s.km) + '<small>' + fmtTime(s.sec) + '</small>' : fmtTime(s.sec)) + '</span></li>';
     }).join('') + '</ol>';
   }
+  const kmShort = k => k < 1 ? Math.round(k * 1000 / 50) * 50 + ' m' : P.kmText(Math.round(k * 10) / 10) + ' km';
+  const runKm = s => s.steps.filter(x => x.type === 'run' || x.type === 'fast').reduce((a, x) => a + (x.km || 0), 0);
+  const WISH_TEXT = { more: 'Correre di più', moreKm: 'Più km', moreTime: 'Più minuti', less: 'Seduta più corta', harder: 'Più intensa', easier: 'Più facile', lessWalk: 'Meno camminata', moreWalk: 'Più recupero', longerRuns: 'Frazioni più lunghe', fewerReps: 'Meno ripetizioni' };
+  const wishText = w => w.type === 'custom' ? 'Seduta scritta da te (' + w.blocks.length + ' blocchi)' : w.type === 'km' ? String(w.km).replace('.', ',') + ' km' : w.type === 'min' ? w.min + ' minuti' : WISH_TEXT[w.type] || 'Modifica';
   function timeline(session) {
     return '<div class="cxBar" aria-hidden="true">' + session.steps.map(s => '<i class="' + s.type + '" style="flex:' + s.sec + '" title="' + esc(s.label) + ' ' + fmtTime(s.sec) + '"></i>').join('') + '</div><div class="cxLegend"><span class="run">Corsa</span><span class="walk">Camminata</span><span class="fast">Veloce</span><span class="warm">Riscaldamento e defaticamento</span></div>';
   }
@@ -102,11 +108,13 @@ const RunCoach = (() => {
       '<section class="panel cxCheck"><div class="cxCheckHead"><div><span class="eyebrow">Check-in di oggi</span><h2>Come arrivi a questa uscita?</h2></div><label class="cxGoal">Il tuo traguardo<select id="cxGoal">' + GOALS.map(g => '<option value="' + g[0] + '"' + (g[0] === state.goal ? ' selected' : '') + '>' + g[1] + '</option>').join('') + '</select></label></div>' +
       '<div class="cxRowChips"><small>Sensazioni</small><div>' + FEELINGS.map(f => chip('feeling', f[0], f[1], state.checkin.feeling)).join('') + '</div></div>' +
       '<div class="cxRowChips"><small>Tempo</small><div>' + BUDGETS.map(b => chip('budget', b[0], b[1], state.checkin.budget)).join('') + '</div></div>' +
-      '<div class="cxRowChips"><small>Terreno</small><div>' + TERRAINS.map(t => chip('terrain', t[0], t[1], state.checkin.terrain)).join('') + '</div></div></section>' +
+      '<div class="cxRowChips"><small>Terreno</small><div>' + TERRAINS.map(t => chip('terrain', t[0], t[1], state.checkin.terrain)).join('') + '</div></div>' +
+      '<div class="cxRowChips"><small>Indicazioni</small><div>' + chip('unit', 'time', 'In minuti', state.unit) + chip('unit', 'km', 'In km', state.unit) + '</div></div>' +
+      (state.checkin.wish ? '<div class="cxRowChips"><small>Richiesta</small><div><span class="cxWish' + (plan.wishResult?.applied ? '' : ' off') + '">' + esc(wishText(state.checkin.wish)) + (plan.wishResult && !plan.wishResult.applied ? ' · non applicata' : '') + '</span><button type="button" class="cxChip" id="cxWishOff">Togli</button></div></div>' : '') + '</section>' +
 
       '<div class="cxGrid"><div class="cxCol">' +
       '<section class="panel cxSession"><div class="cxSessionHead"><span class="eyebrow">La prossima uscita</span><span class="cxBadge light">' + esc(plan.label) + '</span></div><h2>' + esc(plan.title) + '</h2>' +
-      (s ? '<div class="cxNums"><div><small>Durata</small><strong>' + fmtTime(s.total) + '</strong></div><div><small>Distanza stimata</small><strong>' + P.kmText(s.km) + ' <small>km</small></strong></div><div><small>Di corsa</small><strong>' + fmtTime(s.run) + '</strong></div></div>' : '') +
+      (s ? '<div class="cxNums">' + (plan.unit === 'km' ? '<div><small>Distanza</small><strong>' + P.kmText(s.km) + ' <small>km</small></strong></div><div><small>Di corsa</small><strong>' + P.kmText(runKm(s)) + ' <small>km</small></strong></div><div><small>Durata stimata</small><strong>' + fmtTime(s.total) + '</strong></div>' : '<div><small>Durata</small><strong>' + fmtTime(s.total) + '</strong></div><div><small>Distanza stimata</small><strong>' + P.kmText(s.km) + ' <small>km</small></strong></div><div><small>Di corsa</small><strong>' + fmtTime(s.run) + '</strong></div>') + '</div>' : '') +
       (plan.lever ? '<div class="cxLever"><span>' + esc(plan.lever.from) + '</span><b aria-label="diventa">→</b><span>' + esc(plan.lever.to) + '</span></div>' : '') +
       (s ? timeline(s) + stepsHTML(s) : '') +
       ((plan.notes || []).length ? '<div class="cxNotes">' + plan.notes.map(n => '<p>' + esc(n) + '</p>').join('') + '</div>' : '') +
@@ -137,6 +145,8 @@ const RunCoach = (() => {
     app.querySelectorAll('[data-feeling]').forEach(b => b.onclick = () => { state.checkin.feeling = b.dataset.feeling; save(); rerender() });
     app.querySelectorAll('[data-budget]').forEach(b => b.onclick = () => { state.checkin.budget = +b.dataset.budget; save(); rerender() });
     app.querySelectorAll('[data-terrain]').forEach(b => b.onclick = () => { state.checkin.terrain = b.dataset.terrain; save(); rerender() });
+    app.querySelectorAll('[data-unit]').forEach(b => b.onclick = () => { state.unit = b.dataset.unit; save(); rerender() });
+    const wishOff = app.querySelector('#cxWishOff'); if (wishOff) wishOff.onclick = () => { delete state.checkin.wish; save(); rerender() };
     app.querySelector('#cxGoal').onchange = e => { state.goal = e.target.value; save(); rerender() };
     app.querySelectorAll('[data-run]').forEach(b => b.onclick = () => openRun(b.dataset.run));
     const live = app.querySelector('#cxLive');
@@ -161,12 +171,22 @@ const RunCoach = (() => {
     const answer = CoachChat.reply(text, { p, plan });
     setTimeout(() => {
       busy = false;
-      chatLog.push({ who: 'coach', text: answer.text });
       if (answer.set) {
-        if ('budget' in answer.set) state.checkin.budget = answer.set.budget;
-        if ('feeling' in answer.set) state.checkin.feeling = answer.set.feeling;
-        save(); rerender();
+        const set = answer.set;
+        if ('budget' in set) state.checkin.budget = set.budget;
+        if ('feeling' in set) state.checkin.feeling = set.feeling;
+        if ('terrain' in set) state.checkin.terrain = set.terrain;
+        if ('goal' in set) state.goal = set.goal;
+        if ('unit' in set) state.unit = set.unit;
+        if ('wish' in set) { if (set.wish) state.checkin.wish = set.wish; else delete state.checkin.wish }
+        save();
+        // la risposta dice anche cosa è cambiato davvero nella seduta (o perché no)
+        let text = answer.text;
+        if (set.wish) { const r = compute().plan.wishResult; if (r) text += '\n\n' + (r.applied ? 'Ecco cosa cambia: ' : 'Però: ') + r.text }
+        chatLog.push({ who: 'coach', text });
+        rerender();
       } else if (document.getElementById('cxLog')) {
+        chatLog.push({ who: 'coach', text: answer.text });
         const l = document.getElementById('cxLog'); l.querySelector('.typing')?.parentElement.remove();
         l.insertAdjacentHTML('beforeend', msgHTML('coach', answer.text)); l.scrollTop = l.scrollHeight;
       }

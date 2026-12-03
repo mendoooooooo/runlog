@@ -4,11 +4,12 @@ const CoachChat = (() => {
   const P = () => CoachPlanner;
   const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’']/g, ' ');
   const SUGGESTIONS = [
-    'Perché questa seduta?', 'Quando potrò correre senza camminare?', 'Come sto andando?', 'Ho solo 20 minuti', 'Oggi sono stanco',
+    'Perché questa seduta?', 'Vorrei correre più km', 'Preferisco le sedute in km', 'Meno camminata', 'Quando potrò correre senza camminare?', 'Come sto andando?', 'Ho solo 20 minuti', 'Oggi sono stanco',
     'Posso provare uno sprint?', 'Devo ripetere la stessa seduta?', 'Quante volte a settimana devo correre?', 'Che ritmo devo tenere?', 'Fra quanto arrivo a 5 km?'
   ];
   // ogni intento: parole chiave (regex sul testo normalizzato) e risposta
   const INTENTS = [
+    { id: 'reset', re: /annull|torna\w* (alla|come|indietro)|proposta (originale|iniziale)|come (era )?prima|lascia (decidere|fare) (a te|al coach)|decidi tu/, answer: reset },
     { id: 'pain', re: /dolor|male a|fa male|infortun|tendin|ginocch|caviglia|stinc|polpacc|fascite|anca|schiena/, answer: pain },
     { id: 'budget', re: /(\d{1,3})\s*(min|minuti|')|poco tempo|di fretta|mezz ?ora|un ora/, answer: budget },
     { id: 'tired', re: /stanc|distrutt|scarico|senza energ|pesant|dormito (male|poco)|sonno|indolenz|dolori muscolari|dolorante|acido latt/, answer: tired },
@@ -28,18 +29,130 @@ const CoachChat = (() => {
     { id: 'warm', re: /riscald|stretching|allungament|defatic|mobilita/, answer: warm },
     { id: 'shoes', re: /scarp|abbigliam|vestit/, answer: shoes },
     { id: 'weight', re: /peso|dimagr|calori|grasso/, answer: weight },
+    { id: 'last', re: /ultima (corsa|uscita|volta)|com e andata|ieri come|l altra volta/, answer: lastRun },
+    { id: 'motivation', re: /non ho voglia|voglia di correre|motivaz|pigr|svogliat|annoiat|noia/, answer: motivation },
+    { id: 'week', re: /settiman|programma|piano di allenamento|tabella/, answer: week },
     { id: 'plan', re: /cosa (faccio|devo fare)|prossim|oggi|domani|allenamento|seduta|consigl/, answer: plan },
     { id: 'hello', re: /^(ciao|ehi|buongiorno|buonasera|salve|hey)\b/, answer: hello },
     { id: 'thanks', re: /grazie|perfetto|ottimo|ok\b|va bene/, answer: thanks },
   ];
+  // ——— richieste che modificano la seduta (più km, meno camminata, in km invece che in minuti…) ———
+  const KM = /\b(km|kilometr\w*|chilometr\w*|kilometr\w*|distanz\w*|strada)\b/, TIME = /\b(minut\w*|tempo|tempi|durata|ore|ora)\b/;
+  const WANT = /\b(voglio|vorrei|volevo|preferire\w*|preferisco|farei|correrei|fammi|dammi|mettimi|proponimi|oggi|posso|potrei|proviamo|provare|metti|aggiungi|puoi)\b/;
+  function unitOf(t) {
+    // la negazione decide: «a tempo, non in km» → minuti; «in km, non a tempo» → km
+    if (/\bnon (a|di|in|per) (km|kilom|chilom|distanz)/.test(t)) return 'time';
+    if (/\bnon (a|di|in|per) (tempo|tempi|minuti)/.test(t)) return 'km';
+    if (/in termini di (km|kilom|chilom|distanz)|\b(a|in) (km|kilometri|chilometri)\b|ragion\w* (in|a|per) (km|kilom|chilom|distanz)|non (a|di|in|per) (tempo|tempi|minuti)|preferisc\w* (i |la )?(km|kilom|chilom|distanz)|misur\w* (in|a) (km|kilom|chilom)|(km|kilometri|chilometri|distanza),? non (il |i |a )?(tempo|tempi|minuti)/.test(t)) return 'km';
+    if (/in termini di (tempo|minuti)|\ba tempo\b|\bin minuti\b|non (a|di|in|per) (km|kilom|chilom|distanz)|preferisc\w* (il |i )?(tempo|minuti)|(tempo|minuti),? non (i |a )?(km|kilom|chilom)/.test(t)) return 'time';
+    return null;
+  }
+  function wishOf(t) {
+    if (/\bnon\b[^.]{0,20}\b(di piu|piu (km|minuti|lung|forte|intens))/.test(t)) return null;
+    const asks = /quando|fra quanto|tra quanto|riuscir|sar(o|ei) pronto|arrivo a|arrivare a/.test(t);
+    let m;
+    if (!asks && (m = t.match(/(\d{1,2}(?:[.,]\d{1,2})?)\s*(km|kilom|chilom)/)) && WANT.test(t)) return { type: 'km', km: +m[1].replace(',', '.') };
+    if (!asks && (m = t.match(/(\d{1,3})\s*(min|minuti|')/)) && WANT.test(t) && !/\b(solo|soltanto|massimo|al massimo|non piu di|a disposizione|ho \d)/.test(t)) return { type: 'min', min: +m[1] };
+    if (/(meno|ridur\w*|accorc\w*|togli\w*|diminu\w*) (la |le |di )?cammin|cammin\w* (di )?meno|camminat\w* piu cort|recuper\w* piu cort/.test(t)) return { type: 'lessWalk' };
+    if (/(piu|allung\w*|aument\w*) (la |le |di )?(cammin|recuper)|cammin\w* di piu|(camminat|recuper)\w* piu lung/.test(t)) return { type: 'moreWalk' };
+    if (/frazion\w* (di corsa )?piu lung|(allung|aument)\w* (le |la )?frazion|blocchi piu lung|piu a lungo di fila|corr\w* piu a lungo senza/.test(t)) return { type: 'longerRuns' };
+    if (/meno (ripetiz|serie|giri|blocchi)/.test(t)) return { type: 'fewerReps' };
+    if (/piu (facile|legger|tranquill|soft|blanda|calma)|meno (intens|dur|fatic|impegnativ)|alleggerisc|alleggerir|ammorbid|semplific|vacci piano|andiamoci piano/.test(t)) return { type: 'easier' };
+    if (/piu (intens|impegnativ|tost|dura|sfidant|cattiv)|alza\w* l intensita|aument\w* l intensita|(seduta|allenamento|uscita) piu (veloce|forte)|qualcosa di piu (veloce|forte)/.test(t)) return { type: 'harder' };
+    if (/(meno|ridur\w*|accorc\w*|abbass\w*|diminu\w*) (i |il |la |le |di )?(km|kilom|chilom|minuti|tempo|corsa|ripetiz|distanz|volume|durata)|piu cort|\bdi meno\b|corr\w* meno|fare meno/.test(t)) return { type: 'less' };
+    if (/\bdi piu\b|piu (km|kilom|chilom|minuti|tempo|corsa|distanz|strada|lung|lontan|volume|ripetiz|a lungo)|(aument|allung|alz)\w* (i |il |la |le )?(km|kilom|chilom|minuti|tempo|corsa|distanz|volume|durata|seduta|allenamento)|correr\w* piu\b|fare piu\b|farne di piu|mi sembra poco|e poco|troppo (facile|poco|cort)|potrei fare (di )?piu|posso fare (di )?piu/.test(t)) {
+      if (asks) return null;
+      return { type: KM.test(t) ? 'moreKm' : TIME.test(t) ? 'moreTime' : 'more' };
+    }
+    return null;
+  }
+  const TERRAIN_RE = [['treadmill', /tapis|tapirulan|tappeto (mobile|da corsa)|treadmill|palestra|al chiuso/], ['track', /\b(in|sulla|alla) pista\b|pista di atletica|campo di atletica|stadio/], ['hills', /salit|collin|montagn|sterrat|trail|dislivell|sentier|bosco/], ['flat', /in piano|pianeggiant|lungomare|in citta|ciclabile|asfalto|al parco/]];
+  const GOAL_RE = [['10k', /10 ?km|dieci (km|chilom)/], ['5k', /5 ?km|cinque (km|chilom)/], ['run30', /30 minuti|mezz ?ora (di fila|senza)/], ['faster', /piu veloc|velocita|migliorare il (tempo|ritmo)/], ['fitness', /forma|salute|dimagr|benesser|senza fretta/]];
+  // seduta scritta a parole: «5 minuti a 8 min/km, 10 a 12 min/km, altri 5 a 8min/km», «20 min a 7,5 km/h», «2 km a 7:30/km»
+  function blocksOf(t) {
+    const out = [];
+    const re = /(\d{1,3}(?:[.,]\d{1,2})?)\s*(min\w*|km|chilom\w*|kilom\w*)?\s*(?:a|al|@|di|con)\s*(?:un |una )?(?:ritmo |passo |velocita |andatura )?(?:di )?(\d{1,2}(?:[:.,]\d{1,2})?)\s*(min\s*(?:\/|al|per|a)\s*(?:km|chilom\w*|kilom\w*)|\/\s*km|al km|(?:km\s*\/?\s*h|kmh|km all ora|all ora))/g;
+    for (const m of t.matchAll(re)) {
+      const raw = m[3], speed = /h|ora/.test(m[4]);
+      let pace;
+      if (speed) { const v = +raw.replace(',', '.'); if (!(v >= 3 && v <= 25)) continue; pace = 3600 / v }
+      else { const [a, b] = raw.split(/[:.,]/); pace = +a * 60 + (b === undefined ? 0 : b.length === 1 ? +b * 6 : +b); if (!(pace >= 150 && pace <= 1200)) continue }
+      const n = +m[1].replace(',', '.'), isKm = m[2] && /^(km|chilom|kilom)/.test(m[2]);
+      const sec = isKm ? n * pace : n * 60;
+      if (!(sec >= 30 && sec <= 3 * 3600)) continue;
+      out.push({ sec: Math.round(sec), pace: Math.round(pace) });
+    }
+    return out;
+  }
+  function custom(t, blocks, ctx) {
+    const tr = TERRAIN_RE.find(([, re]) => re.test(t));
+    const set = { wish: { type: 'custom', blocks } };
+    if (tr) set.terrain = tr[0];
+    const list = blocks.map(b => P().words(b.sec) + ' a ' + P().paceText(b.pace) + ' (' + (Math.round(36000 / b.pace) / 10).toLocaleString('it-IT') + ' km/h)').join(', poi ');
+    return { text: 'Ricevuto, la imposto come l’hai scritta' + (tr ? ', ' + { treadmill: 'sul tapis roulant', track: 'in pista', hills: 'su percorso collinare', flat: 'in piano' }[tr[0]] : '') + ': ' + list + '. La trovi qui sopra, pronta da avviare.', set };
+  }
   function reply(text, ctx) {
     const t = norm(text);
+    const blocks = blocksOf(t);
+    if (blocks.length) return custom(t, blocks, ctx);
+    // obiettivo, terreno e "oggi salto" cambiano il check-in
+    if (/\b(obiettivo|traguardo|punto a|il mio scopo|vorrei arrivare|voglio arrivare)\b/.test(t)) { const g = GOAL_RE.find(([, re]) => re.test(t)); if (g) return goalSet(g[0]) }
+    { const tr = TERRAIN_RE.find(([, re]) => re.test(t)); if (tr && !wishOf(t) && !/\b(dolor|male)\b/.test(t)) return terrainSet(tr[0], ctx) }
+    if (/oggi (non (corro|esco|mi alleno|ce la faccio)|salto|riposo|passo)|salto (l uscita|la corsa|oggi)|non ho voglia di (uscire|correre) oggi/.test(t)) return { text: 'Va bene: oggi riposo. Ho messo il check-in su «Voglio riposare». Un giorno libero non cancella niente, anzi: il corpo si adatta proprio mentre recupera. Domani rivaluto la proposta.', set: { feeling: 'stop' } };
+    const unit = unitOf(t), wish = wishOf(t);
+    if (unit || wish) return preference(t, unit, wish, ctx);
     const intent = INTENTS.find(i => i.re.test(t));
     if (!intent) return { text: fallback(ctx) };
     return intent.answer(t, ctx);
   }
 
   // ——— risposte ———
+  const WISH_ASK = { more: 'correre un po’ di più', moreKm: 'fare più km', moreTime: 'correre più minuti', less: 'fare meno', harder: 'una seduta più intensa', easier: 'una seduta più facile', lessWalk: 'camminare meno', moreWalk: 'recuperare di più camminando', longerRuns: 'frazioni di corsa più lunghe', fewerReps: 'meno ripetizioni' };
+  function preference(t, unit, wish, { p }) {
+    const set = {}, parts = [];
+    if (unit) { set.unit = unit; parts.push(unit === 'km' ? 'd’ora in poi ragiono in chilometri, le sedute te le indico in km, con il tempo solo come riferimento' : 'd’ora in poi ti indico le sedute a tempo, in minuti') }
+    if (wish) {
+      set.wish = wish;
+      parts.push(wish.type === 'km' ? 'oggi provo a portarti a ' + String(wish.km).replace('.', ',') + ' km' : wish.type === 'min' ? 'oggi imposto la seduta su circa ' + wish.min + ' minuti' : 'per oggi ' + (unit ? 'cerco di farti ' : 'vuoi ') + WISH_ASK[wish.type]);
+    }
+    let text = 'Capito. ' + parts.map(x => x[0].toUpperCase() + x.slice(1)).join('. ') + '.';
+    if (wish && unit === 'km' && wish.type === 'more') set.wish = { type: 'moreKm' };
+    if (wish) text += ' Ho ricalcolato la proposta qui sopra.';
+    else text += ' La proposta qui sopra è già aggiornata.';
+    if (!p.empty && unit === 'km' && p.stage <= 3) text += ' Finché alterni corsa e camminata gli intervalli restano a tempo, ma ti dico quanti metri sono.';
+    return { text, set };
+  }
+  function reset() { return { text: 'Fatto: ho tolto la richiesta di oggi e torno alla proposta che avevo calcolato io.', set: { wish: null } } }
+  function goalSet(goal) {
+    const names = { '10k': 'arrivare ai 10 km', '5k': 'correre 5 km', run30: 'correre 30 minuti senza fermarti', faster: 'diventare più veloce', fitness: 'stare in forma, senza fretta' };
+    return { text: 'Segnato: il tuo traguardo è ' + names[goal] + '. Da adesso il percorso e le stime puntano lì.', set: { goal } };
+  }
+  function terrainSet(terrain, { plan }) {
+    const names = { treadmill: 'tapis roulant', track: 'pista', hills: 'percorso collinare', flat: 'percorso in piano' };
+    const tips = {
+      treadmill: 'Sul tapis roulant metti la pendenza all’1% (compensa l’assenza di vento), imposta le velocità indicate nella seduta, una per blocco. Tieni una bottiglia vicino: al chiuso si suda di più. Il GPS del telefono lì non misura la distanza, quindi registra a mano i km che segna il tapis roulant.',
+      track: 'In pista un giro in prima corsia è 400 m: comodo per contare i km. Corri in senso antiorario e lascia libera la prima corsia a chi va più veloce.',
+      hills: 'In salita accorcia il passo e conta lo sforzo, non il ritmo; se serve cammina. In discesa lasciati andare senza frenare né spingere.',
+      flat: 'Perfetto per tenere un ritmo regolare.'
+    };
+    return { text: 'Ok, ' + names[terrain] + ': ho aggiornato il check-in e adattato le indicazioni della seduta. ' + tips[terrain], set: { terrain } };
+  }
+  function lastRun(t, { p }) {
+    if (p.empty) return { text: 'Non hai ancora registrato uscite.' };
+    const a = p.last;
+    const struct = a.structure === 'intervals' ? P().scheme(a.R, a.W, a.reps) : /continuous/.test(a.structure) ? 'corsa continua' : 'corsa e camminata';
+    let s = 'L’ultima uscita (' + P().dayLabel(a.date).toLowerCase() + '): ' + P().kmText(a.km) + ' km in ' + fmtTime(a.moving) + ', ' + struct + ', segnata «' + P().effortWord(a.effort).toLowerCase() + '». ';
+    if (a.exec?.planned) s += a.exec.runsCut || a.exec.walksLong ? 'Rispetto al programma: ' + P().describeExec(a) + '. ' : 'Hai rispettato il programma. ';
+    if (a.fade > .06) s += 'Nella seconda parte hai rallentato: la prossima volta parti un po’ più piano. ';
+    else if (a.fade !== null && a.fade < -.03) s += 'Hai chiuso più forte di come hai iniziato: ottimo segno. ';
+    return { text: s + 'Da lì nasce la proposta di oggi.' };
+  }
+  function motivation(t, { plan }) { return { text: 'Succede a tutti. Due trucchi: decidi solo di uscire e fare i primi 10 minuti (quasi sempre poi continui), e prepara le scarpe in vista. Se proprio non va, la seduta di oggi si può accorciare: dimmi «ho solo 20 minuti». Una corsa corta vale più di una saltata.' } }
+  function week(t, { p, plan }) {
+    if (p.empty) return { text: 'Questa settimana: 3 uscite a giorni alterni, partendo dalla prima che ti ho proposto.' };
+    const steps = [plan.title, ...(plan.roadmap || []).slice(0, 2).map(r => r.title)];
+    return { text: 'Per questa settimana: 3 uscite a giorni alterni (' + plan.when.text.toLowerCase() + ' la prima).\n' + steps.map((x, i) => '• ' + (i ? 'Poi, se va bene: ' : 'Prossima: ') + x).join('\n') + '\nNei giorni liberi va bene camminare o pedalare piano.' };
+  }
   function plan(t, { plan }) {
     return { text: plan.headline + '\n\nIn pratica: ' + plan.title + ' — ' + P().words(plan.session?.total || 0) + ' in tutto. ' + plan.when.text + '.' };
   }
@@ -132,6 +245,6 @@ const CoachChat = (() => {
   function weight(t, { p }) { return { text: 'Correre aiuta, ma per il peso conta soprattutto la costanza: 3 uscite a settimana per mesi valgono più di qualche corsa intensa. Una corsa facile di 30 minuti consuma all’incirca 1 kcal per kg di peso per km. Per un piano alimentare rivolgiti a un professionista.' } }
   function hello(t, { p, plan }) { return { text: 'Ciao! ' + (p.empty ? 'Registra la prima corsa e da lì costruisco il tuo percorso.' : 'Ho analizzato le tue ultime ' + p.recent.length + ' uscite. ' + plan.headline) } }
   function thanks() { return { text: 'Quando vuoi. Dopo la corsa registrala con la fatica: la prossima proposta parte da lì.' } }
-  function fallback(ctx) { return 'Non sono sicuro di aver capito. Posso aiutarti con: la seduta di oggi e il perché, quando potrai correre senza camminare, ritmo, frequenza, sprint, fiato, dolori, tempi su 5 o 10 km, oppure adattare la seduta se sei stanco o hai poco tempo (es. «ho solo 25 minuti»).' }
+  function fallback(ctx) { return 'Non sono sicuro di aver capito. Puoi chiedermi di cambiare la seduta («vorrei correre più km», «meno camminata», «oggi 6 km», «più facile», «più intensa», «preferisco ragionare in km», «ho solo 25 minuti», «corro sul tapis roulant») oppure domande come: perché questa seduta, com’è andata l’ultima corsa, quando correrò senza camminare, ritmo, frequenza, sprint, fiato, dolori, tempi su 5 o 10 km.' }
   return { reply, SUGGESTIONS };
 })();

@@ -122,8 +122,10 @@ const CoachPlanner = (() => {
     else if (p.daysSince >= 21) plan = restartPlan(ctx, 'mid');
     else if (p.daysSince >= 11) plan = comebackPlan(ctx);
     else plan = p.stage <= 3 ? intervalsPlan(ctx) : continuousPlan(ctx);
+    plan = applyWish(plan, ctx);
     plan = applyBudget(plan, ctx);
     plan = applyTerrain(plan, ctx);
+    plan = applyUnit(plan, ctx);
     plan.when = plan.when || when;
     plan.readiness = rd;
     plan.label = plan.label || LABEL[plan.kind] || 'Seduta';
@@ -406,7 +408,7 @@ const CoachPlanner = (() => {
   // ——— adattamenti ———
   function applyBudget(plan, ctx) {
     const budget = (ctx.settings.budget || 0) * 60;
-    if (!budget || !plan.session || plan.session.total <= budget) return plan;
+    if (plan.custom || !budget || !plan.session || plan.session.total <= budget) return plan;
     const steps = plan.session.steps.map(s => ({ ...s }));
     const warm = steps.find(s => s.type === 'warm'), cool = steps.find(s => s.type === 'cool');
     if (warm) warm.sec = Math.min(warm.sec, 180); if (cool) cool.sec = Math.min(cool.sec, 120);
@@ -427,9 +429,173 @@ const CoachPlanner = (() => {
     plan.notes = [...(plan.notes || []), 'Ho adattato la seduta ai tuoi ' + ctx.settings.budget + ' minuti: riscaldamento e defaticamento più corti' + (plan.session.total > budget ? '. Non ci sta tutta: fai quello che riesci e chiudi camminando.' : ' e meno ripetizioni, stessa intensità.')];
     return plan;
   }
+  // ——— richieste dell'atleta (dalla chat): una modifica per oggi, applicata solo se è prudente ———
+  const WISH_LABEL = { more: 'correre di più', moreKm: 'fare più km', moreTime: 'correre più minuti', less: 'una seduta più corta', harder: 'una seduta più intensa', easier: 'una seduta più facile', lessWalk: 'camminare meno', moreWalk: 'più recupero camminando', longerRuns: 'frazioni di corsa più lunghe', fewerReps: 'meno ripetizioni', km: 'una distanza precisa', min: 'una durata precisa' };
+  const UP = ['more', 'moreKm', 'moreTime', 'harder', 'lessWalk', 'longerRuns'];
+  function shapeOf(session) {
+    const st = session.steps, warm = st[0]?.type === 'warm' ? st[0].sec : 0, cool = st.at(-1)?.type === 'cool' ? st.at(-1).sec : 0;
+    if (st[1]?.type === 'run' && st[2]?.type === 'walk' && !st.some(s => /Allungo|Variazione|Ritmo veloce|Progressione/.test(s.label))) {
+      const walks = st.filter(s => s.type === 'walk');
+      return { type: 'intervals', R: st[1].sec, W: walks[0].sec, reps: walks.length + 1, sprint: st.some(s => s.type === 'fast'), warm, cool };
+    }
+    const runs = st.filter(s => s.type === 'run');
+    if (!runs.length) return { type: 'none' };
+    const main = runs.reduce((a, b) => b.sec > a.sec ? b : a);
+    return { type: 'continuous', main, strides: st.filter(s => s.label === 'Allungo').length, quality: st.some(s => s.type === 'fast' && s.label !== 'Allungo'), warm, cool };
+  }
+  function applyWish(plan, ctx) {
+    const w = ctx.checkin.wish;
+    if (!w || !w.type) return plan;
+    const { p, rd } = ctx, label = WISH_LABEL[w.type] || 'una modifica';
+    const result = (applied, text) => { plan.wishResult = { applied, text, label }; plan.notes = [...(plan.notes || []), (applied ? 'Su tua richiesta: ' : 'Hai chiesto ' + label + ': ') + text]; return plan };
+    if (w.type === 'custom') return ctx.checkin.feeling === 'pain' ? result(false, 'con un dolore oggi non corro, nemmeno una seduta su misura. Quando passa, riscrivimela e la imposto.') : customSession(plan, ctx, w.blocks, result);
+    if (!plan.session || plan.kind === 'rest') return result(false, 'oggi la proposta è il riposo, quindi non la modifico. Ne riparliamo alla prossima uscita.');
+    const session = plan.session, sh = shapeOf(session), runPace = plan.next?.runPace || p.ref?.runPace || p.easyPace || 420;
+    const oldRun = session.run, oldKm = session.km, oldTitle = plan.title;
+    const asksUp = UP.includes(w.type) || (w.type === 'km' && w.km > oldKm + .05) || (w.type === 'min' && w.min * 60 > session.total + 30);
+    if (asksUp) {
+      if (['recovery', 'restart', 'comeback'].includes(plan.kind)) return result(false, 'oggi non aumento: ' + (plan.kind === 'recovery' ? 'è una seduta di scarico, il carico recente è già alto' : 'stai rientrando da una pausa e prima devo vedere come rispondi') + '. Se questa va bene, alla prossima ci penso.');
+      if (['tired', 'sore'].includes(ctx.checkin.feeling)) return result(false, 'mi hai detto che oggi ' + (ctx.checkin.feeling === 'sore' ? 'hai i muscoli indolenziti' : 'sei stanco') + ': aumentare proprio oggi non ha senso. Riproponimelo quando ti senti bene.');
+      if (rd.score < 50) return result(false, 'la prontezza di oggi è ' + rd.score + '/100' + (rd.notes.length ? ' (' + rd.notes.join(', ') + ')' : '') + ': aumentare adesso è il modo più rapido per stancarsi o farsi male. Tengo la seduta com’è.');
+      if (p.consecutive >= 2 && ctx.p.daysSince <= 1) return result(false, 'hai corso ' + p.consecutive + ' giorni di fila: oggi aumentare non è prudente.');
+    }
+    const kmOf = (sec, pace = runPace) => sec / pace;
+    let steps = null, title = oldTitle, text = '';
+    if (sh.type === 'intervals') {
+      let { R, W, reps, sprint } = sh;
+      const runTotal = R * reps, perRepKm = kmOf(R) + W / WALK_PACE, baseKm = (sh.warm + sh.cool) / (WALK_PACE * 1.05);
+      switch (w.type) {
+        case 'more': case 'moreTime': case 'moreKm':
+          if (reps < 10 && (reps + 1) / reps <= 1.25) { reps++; text = 'aggiungo una ripetizione: ' + reps + ' invece di ' + (reps - 1) + '. Stessa intensità, ' + words(R) + ' di corsa in più.' }
+          else { R = R + (R < 120 ? 15 : 30); text = 'allungo ogni frazione di corsa a ' + clock(R) + ' (+' + (R < 135 ? 15 : 30) + ' s), senza cambiare il resto.' }
+          break;
+        case 'longerRuns': { const R2 = R + (R < 120 ? 30 : 60), reps2 = Math.max(3, Math.round(runTotal * 1.05 / R2)); text = 'frazioni più lunghe (' + clock(R) + ' → ' + clock(R2) + ') e meno ripetizioni (' + reps + ' → ' + reps2 + '): la corsa totale resta quasi uguale, ma impari a tenere il ritmo più a lungo.'; R = R2; reps = reps2; break }
+        case 'lessWalk': { if (W <= 30) return result(false, 'la camminata è già di 30 secondi: il passo successivo è la prova di corsa continua, che ti proporrò appena segni facili le prossime uscite.'); const W2 = Math.max(30, W - (W > 90 ? 30 : 15)); text = 'camminata più corta: ' + clock(W) + ' → ' + clock(W2) + '. Se a metà seduta il respiro non torna tranquillo durante la camminata, ripristinala.'; W = W2; break }
+        case 'moreWalk': { const W2 = W + 30; text = 'camminata più lunga: ' + clock(W) + ' → ' + clock(W2) + '. Recuperare meglio ti fa correre meglio le frazioni.'; W = W2; break }
+        case 'harder': if (p.stage < 2) return result(false, 'finché le frazioni di corsa sono sotto i 2–3 minuti la velocità non serve: prima costruiamo il fiato. Te lo proporrò io quando sarà il momento.'); if (sprint) return result(false, 'la seduta ha già uno sprint finale: più intensità di così oggi non serve.'); sprint = true; text = 'l’ultima frazione finisce con 15 secondi di accelerazione progressiva. Veloce ma rilassato, non al massimo.'; break;
+        case 'easier': sprint = false; W = W + 30; reps = Math.max(3, reps - 1); text = 'una ripetizione in meno e 30 secondi di camminata in più (' + clock(W) + '). Corri piano, devi poter parlare.'; break;
+        case 'less': case 'fewerReps': { const reps2 = Math.max(3, Math.round(reps * .75)); if (reps2 === reps) return result(false, 'la seduta è già al minimo utile (' + reps + ' ripetizioni). Se hai poco tempo dimmi quanti minuti hai.'); text = 'ripetizioni da ' + reps + ' a ' + reps2 + ', stessa struttura.'; reps = reps2; break }
+        case 'km': { const reps2 = clamp(Math.round((w.km - baseKm) / perRepKm), 3, sh.reps + 2); const capped = baseKm + reps2 * perRepKm < w.km - .2; text = 'per avvicinarti a ' + kmText(w.km) + ' km faccio ' + reps2 + ' ripetizioni (circa ' + kmText(baseKm + reps2 * perRepKm) + ' km in tutto, camminate comprese).' + (capped ? ' Di più oggi non è prudente: aumento al massimo di due ripetizioni per volta.' : ''); reps = reps2; break }
+        case 'min': { const reps2 = clamp(Math.round((w.min * 60 - sh.warm - sh.cool + W) / (R + W)), 3, sh.reps + 2); text = 'per stare in circa ' + w.min + ' minuti faccio ' + reps2 + ' ripetizioni.'; reps = reps2; break }
+        default: return plan;
+      }
+      plan.session = intervalSession({ R, W, reps, sprint, runPace, warm: sh.warm, cool: sh.cool });
+      if (w.type === 'moreKm') text += ' In tutto circa ' + kmText(oldKm) + ' → ' + kmText(plan.session.km) + ' km, camminate comprese.';
+      title = scheme(R, W, reps);
+      plan.next = { ...(plan.next || {}), R, W, reps, runPace };
+    } else if (sh.type === 'continuous') {
+      steps = session.steps.map(s => ({ ...s }));
+      const main = steps[session.steps.indexOf(sh.main)], oldMain = main.sec, mainKm = kmOf(oldMain);
+      const cap = Math.max(oldMain * 1.2, (p.cont || 0) * 1.15);
+      switch (w.type) {
+        case 'more': case 'moreTime': case 'longerRuns': main.sec = Math.min(cap, step(oldMain + Math.max(120, oldMain * .1))); text = 'corsa principale da ' + words(oldMain) + ' a ' + words(main.sec) + ', stesso ritmo facile.'; break;
+        case 'moreKm': { const k = Math.min(Math.floor(kmOf(cap) * 2) / 2, kmRound(mainKm + Math.max(.5, mainKm * .1))); main.sec = Math.round(k * runPace / 60) * 60; text = 'corsa principale da circa ' + kmText(kmRound(mainKm)) + ' a ' + kmText(k) + ' km (circa ' + words(step(main.sec)) + ' al tuo ritmo facile).'; break }
+        case 'km': { const want = w.km; const k = Math.min(Math.floor(kmOf(cap) * 2) / 2, Math.max(1, want)); main.sec = Math.round(k * runPace / 60) * 60; text = (k < want - .05 ? 'oggi arrivo a ' + kmText(k) + ' km di corsa invece di ' + kmText(want) + ': più del 15–20% oltre la tua corsa più lunga recente aumenta il rischio di sovraccarico. Ci arriviamo in qualche uscita.' : 'corsa principale di ' + kmText(k) + ' km (circa ' + words(step(main.sec)) + ' al tuo ritmo facile).'); break }
+        case 'min': { const sec = Math.min(cap, Math.max(600, w.min * 60 - sh.warm - sh.cool)); main.sec = step(sec); text = 'corsa principale di ' + words(main.sec) + ', con riscaldamento e defaticamento sei sui ' + Math.round((session.total - oldMain + main.sec) / 60) + ' minuti.'; break }
+        case 'less': case 'fewerReps': main.sec = step(Math.max(600, oldMain * .75)); text = 'corsa principale da ' + words(oldMain) + ' a ' + words(main.sec) + '.'; break;
+        case 'harder':
+          if (sh.quality || sh.strides) return result(false, 'la seduta contiene già una parte veloce: oggi basta così.');
+          if (p.stage < 4) return result(false, 'prima consolidiamo la corsa continua.');
+          steps.splice(steps.indexOf(main) + 1, 0, ...Array.from({ length: 4 }, () => [{ type: 'fast', sec: 20, label: 'Allungo', note: 'Accelera gradualmente per 20 secondi, falcata sciolta.' }, { type: 'walk', sec: 60, label: 'Camminata', note: '' }]).flat());
+          text = 'dopo la corsa facile aggiungo 4 allunghi da 20 secondi: velocità senza fatica in più.'; break;
+        case 'easier': steps = steps.filter(s => !(s.label === 'Allungo') && !(s.type === 'walk' && s.note === '')).map(s => s.type === 'fast' ? { ...s, type: 'run', label: 'Corsa', note: 'Ritmo facile.' } : s); main.sec = step(oldMain * .9); text = 'tolgo le parti veloci e accorcio un po’: tutta a ritmo da conversazione.'; break;
+        case 'lessWalk': return result(false, 'la seduta è già tutta di corsa, senza camminate. Se vuoi più corsa chiedimi «più minuti» o «più km».');
+        case 'moreWalk': { const half = step(oldMain / 2); steps.splice(steps.indexOf(main), 1, { ...main, sec: half }, { type: 'walk', sec: 60, label: 'Camminata', note: 'Un minuto per far scendere il respiro.' }, { ...main, sec: half, note: 'Riparti piano.' }); text = 'divido la corsa in due parti da ' + words(half) + ' con un minuto di camminata in mezzo.'; break }
+        default: return plan;
+      }
+      const grew = (main.sec - oldMain) / oldMain;
+      if (UP.includes(w.type) && main.sec <= oldMain && w.type !== 'harder') return result(false, 'sei già al massimo che ritengo prudente per oggi (' + words(oldMain) + ' di corsa).');
+      plan.session = finish(steps, runPace, sh.quality ? .9 : .85);
+      if (grew) title = title.includes(words(oldMain)) ? title.replace(words(oldMain), words(main.sec)) : title + ' · ' + (grew > 0 ? 'più lunga' : 'più corta');
+      title = title.replace(/ \(≈ [\d,.]+ km\)/, () => ' (≈ ' + kmText(kmRound(kmOf(main.sec))) + ' km)');
+      if (w.type === 'harder' && !title.includes('allunghi')) title += ' + 4 allunghi';
+      if (w.type === 'easier') title = words(main.sec) + ' di corsa facile';
+      if (w.type === 'moreWalk') title += ' · in due parti';
+    } else return result(false, 'questa seduta non si presta a quella modifica.');
+    if (title !== oldTitle) { plan.lever = { from: oldTitle, to: title }; plan.title = title }
+    plan.reasons = [...(plan.reasons || []), 'Hai chiesto ' + label + ': ' + text];
+    if (asksUp) plan.ifHard = 'Se la parte in più diventa dura, fermati alla durata originale: la richiesta di oggi non è un obbligo.';
+    return result(true, text + (plan.session.run !== oldRun ? ' Corsa totale: ' + fmtTime(oldRun) + ' → ' + fmtTime(plan.session.run) + '.' : ''));
+  }
+  // seduta scritta dall'atleta: blocchi con durata e ritmo (es. 5 min a 8:00/km, 10 min a 12:00/km)
+  const speedOf = pace => Math.round(36000 / pace) / 10;
+  const speedText = pace => speedOf(pace).toLocaleString('it-IT') + ' km/h';
+  function customSession(plan, ctx, blocks, result) {
+    const { p } = ctx, easy = p.easyPace || p.ref?.runPace || 450, tm = ctx.settings.terrain === 'treadmill';
+    const steps = blocks.map(b => {
+      const walk = b.pace >= 600, fast = !walk && b.pace < easy * .9;
+      return { type: walk ? 'walk' : fast ? 'fast' : 'run', sec: b.sec, pace: b.pace, km: b.sec / b.pace, label: (walk ? 'Camminata' : fast ? 'Corsa veloce' : 'Corsa') + ' ' + speedText(b.pace), note: (tm ? 'Imposta ' + speedText(b.pace) : 'Ritmo') + ' · ' + paceText(b.pace) };
+    });
+    const total = sum(steps.map(s => s.sec)), km = sum(steps.map(s => s.km)), runSteps = steps.filter(s => s.type !== 'walk');
+    plan.session = { steps, total, km, run: sum(runSteps.map(s => s.sec)), live: steps.map(s => ({ name: s.label, seconds: Math.round(s.sec) })), custom: true };
+    plan.custom = true; plan.lever = null; plan.label = 'Seduta su misura';
+    const oldTitle = plan.title;
+    plan.title = 'La tua seduta: ' + steps.map(s => words(s.sec).replace(' minuti', '′').replace(' minuto', '′') + ' a ' + paceText(s.pace)).join(' · ');
+    // il parere del coach: cosa va bene e cosa tenere d'occhio
+    const warn = [], longest = Math.max(0, ...runSteps.map(s => s.sec)), usual = p.stage <= 3 ? (p.ref?.R || 60) : (p.cont || p.ref?.main || 600);
+    const slowest = runSteps.find(s => s.sec === longest)?.pace || easy;
+    if (runSteps.length && longest > usual * (slowest > easy * 1.1 ? 2.5 : 1.5)) warn.push('il tratto di corsa più lungo (' + words(longest) + ') è molto più lungo di quelli che fai di solito (' + words(usual) + '): se a metà diventa duro, rallenta o cammina un minuto e riparti');
+    const quick = runSteps.reduce((a, s) => s.pace < a ? s.pace : a, Infinity);
+    if (quick < easy * .95) warn.push(paceText(quick) + ' è più veloce del tuo ritmo facile (' + paceText(easy) + '): sarà impegnativo');
+    else if (runSteps.length) warn.push(paceText(quick) + ' è un ritmo facile per te (il tuo solito è ' + paceText(easy) + '): bene per costruire resistenza');
+    if (plan.session.run > (p.ref?.main || p.ref?.moving || 1200) * 1.4) warn.push('in tutto corri più del solito: tienila facile');
+    if (steps[0] && steps[0].type !== 'walk') warn.push('ti consiglio di camminare 3–5 minuti prima di partire');
+    if (['tired', 'sore'].includes(ctx.checkin.feeling)) warn.push('oggi hai detto di essere ' + (ctx.checkin.feeling === 'sore' ? 'indolenzito' : 'stanco') + ': va bene muoversi, ma se pesa accorciala');
+    plan.reasons = ['Questa seduta l’hai scritta tu: la imposto così com’è. Al posto di «' + oldTitle + '».', ...warn.map(w => w[0].toUpperCase() + w.slice(1) + '.')];
+    plan.ifHard = 'Se diventa dura, rallenta di 0,5 km/h o cammina: conta finirla con il respiro in controllo.';
+    plan.ifGreat = 'Se va facile, dimmelo dopo averla registrata: la prossima proposta parte da qui.';
+    if (tm) plan.notes = [...(plan.notes || []), 'Sul tapis roulant tieni la pendenza all’1% e cambia velocità con calma, senza salti bruschi.'];
+    return result(true, 'imposto ' + steps.length + ' blocchi, ' + words(total) + ' in tutto (circa ' + kmText(km) + ' km). ' + (warn.length ? 'Il mio parere: ' + warn.join('; ') + '.' : 'Mi sembra ben calibrata per il tuo livello.'));
+  }
+  // tapis roulant: cambiare velocità ogni minuto è scomodo, quindi blocchi più lunghi e un po' più lenti, stesso lavoro
+  function treadmillBlocks(plan, ctx) {
+    const { p } = ctx, sh = shapeOf(plan.session);
+    if (sh.type !== 'intervals' || sh.reps < 4 || plan.kind === 'rest') return false;
+    const runPace = plan.next?.runPace || p.ref?.runPace || p.easyPace || 450;
+    const runSpeed = Math.max(6, Math.floor(36000 / (runPace * 1.06) / 5) * .5), walkSpeed = 5;
+    const totalRun = sh.R * sh.reps, totalWalk = sh.W * (sh.reps - 1);
+    let block = step(Math.min(sh.R * 2, Math.max(sh.R * 1.5, (p.cont || 0) * 1.1), 900));
+    const n = Math.max(2, Math.round(totalRun / block));
+    block = step(totalRun / n);
+    const walk = step(clamp(totalWalk / Math.max(1, n - 1) * 1.2, 120, 600));
+    if (n >= sh.reps) return false;
+    const rp = 3600 / runSpeed, wp = 3600 / walkSpeed;
+    const steps = [{ type: 'warm', sec: sh.warm || 300, label: 'Riscaldamento ' + walkSpeed + ' km/h', note: 'Camminata a ' + walkSpeed + ' km/h, pendenza 1%.', km: (sh.warm || 300) / wp }];
+    for (let i = 0; i < n; i++) {
+      steps.push({ type: 'run', sec: block, label: 'Corsa ' + runSpeed.toLocaleString('it-IT') + ' km/h', note: 'Imposta ' + runSpeed.toLocaleString('it-IT') + ' km/h (' + paceText(rp) + '): ritmo da conversazione.', km: block / rp });
+      if (i < n - 1) steps.push({ type: 'walk', sec: walk, label: 'Camminata ' + walkSpeed + ' km/h', note: 'Imposta ' + walkSpeed + ' km/h (' + paceText(wp) + ').', km: walk / wp });
+    }
+    steps.push({ type: 'cool', sec: sh.cool || 240, label: 'Defaticamento ' + walkSpeed + ' km/h', note: 'Cammina e lascia scendere il respiro.', km: (sh.cool || 240) / wp });
+    const old = plan.title;
+    plan.session = { steps, total: sum(steps.map(s => s.sec)), km: sum(steps.map(s => s.km)), run: n * block, live: steps.map(s => ({ name: s.label, seconds: Math.round(s.sec) })) };
+    plan.title = 'Tapis roulant: ' + n + ' × (' + clock(block) + ' a ' + runSpeed.toLocaleString('it-IT') + ' km/h + ' + clock(walk) + ' a ' + walkSpeed + ' km/h)';
+    plan.lever = { from: old, to: plan.title };
+    plan.notes = [...(plan.notes || []), 'Sul tapis roulant cambiare velocità ogni pochi minuti è scomodo: ho fatto blocchi più lunghi (' + n + ' invece di ' + sh.reps + ') e corsa un po’ più lenta, così lo sforzo complessivo resta quello di «' + old + '». Pendenza 1%.'];
+    return true;
+  }
+  // preferenza: sedute espresse in km invece che in minuti
+  function applyUnit(plan, ctx) {
+    if (ctx.settings.unit !== 'km' || !plan.session || plan.custom || plan.treadmill) return plan;
+    const runPace = plan.next?.runPace || ctx.p.ref?.runPace || ctx.p.easyPace || 420;
+    plan.unit = 'km';
+    const sh = shapeOf(plan.session);
+    plan.session.steps.forEach(s => { s.km = s.type === 'run' ? s.sec / runPace : s.type === 'fast' ? s.sec / (runPace * .87) : s.sec / WALK_PACE });
+    if (sh.type === 'continuous' && !ctx.checkin.wish && !sh.quality) {
+      // arrotonda la corsa principale a un numero di km "pulito"
+      const k = kmRound(sh.main.sec / runPace), steps = plan.session.steps.map(s => s === sh.main ? { ...s, sec: Math.round(k * runPace), km: k } : s);
+      const old = words(sh.main.sec); plan.session = finish(steps, runPace); plan.session.steps = steps;
+      plan.title = (plan.title.includes(old) ? plan.title.replace(old, kmText(k) + ' km') : plan.title).replace(/ \(≈ [\d,.]+ km\)/, '');
+    } else if (sh.type === 'continuous') {
+      const k = sh.main.sec / runPace, old = words(sh.main.sec);
+      if (plan.title.includes(old)) plan.title = plan.title.replace(old, kmText(kmRound(k)) + ' km').replace(/ \(≈ [\d,.]+ km\)/, '');
+    } else if (sh.type === 'intervals') plan.notes = [...(plan.notes || []), 'In km: ogni frazione di corsa è circa ' + Math.round(sh.R / runPace * 1000 / 50) * 50 + ' m. Gli intervalli restano a tempo perché all’inizio la durata dello sforzo conta più della distanza.'];
+    plan.notes = [...(plan.notes || []), 'Il GPS guida la seduta a tempo; al tuo ritmo facile (' + paceText(runPace) + ') i tempi corrispondono ai km indicati.'];
+    return plan;
+  }
   function applyTerrain(plan, ctx) {
     const t = ctx.settings.terrain, s = plan.session;
-    if (!s || !t || t === 'flat') return plan;
+    if (!s || !t || t === 'flat' || plan.custom) return plan;
+    if (t === 'treadmill' && treadmillBlocks(plan, ctx)) { plan.treadmill = true; return plan }
     const runPace = plan.next?.runPace || ctx.p.easyPace || 420;
     const add = {
       hills: 'Percorso collinare: in salita accorcia il passo e, se serve, cammina; conta lo sforzo, non il ritmo. In discesa non frenare e non spingere.',
