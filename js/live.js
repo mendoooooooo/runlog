@@ -232,8 +232,10 @@ function showLive(){
     row.querySelector('button').onclick=()=>{row.remove();if(!rows.children.length){toggle.checked=false;fields.hidden=true}};
   }
   rows.insertAdjacentHTML('afterend','<datalist id="phaseNames"><option>Camminata</option><option>Corsa</option><option>Sprint</option><option>Recupero</option></datalist>');
-  toggle.checked=!!liveState?.plan?.length;fields.hidden=!toggle.checked;fields.disabled=toggle.disabled=Array.isArray(liveState?.plan);
-  for(const phase of liveState?.plan||[])addPhase(phase.name,fmtTime(phase.seconds));
+  const coachPlan=typeof takeCoachLivePlan==='function'?takeCoachLivePlan():null;if(coachPlan&&liveState)toast('C’è una registrazione da riprendere: la seduta del coach non è stata caricata.');
+  const presetPlan=liveState?null:coachPlan;
+  toggle.checked=!!(liveState?.plan?.length||presetPlan?.length);fields.hidden=!toggle.checked;fields.disabled=toggle.disabled=Array.isArray(liveState?.plan);
+  for(const phase of liveState?.plan||presetPlan||[])addPhase(phase.name,fmtTime(phase.seconds));
   toggle.onchange=()=>{fields.hidden=!toggle.checked;if(toggle.checked&&!rows.children.length){addPhase('Camminata','1:00');addPhase('Corsa','2:00')}};
   document.querySelector('#morePhase').onclick=()=>{addPhase('Corsa','1:00');rows.lastChild.querySelector('input').focus()};
   liveMap=null;

@@ -1,0 +1,92 @@
+/* Runlog · Tema grafico
+   Caricato dopo style.css e coach.css: cambia solo l'aspetto (font, profondità, ritmo), non la struttura.
+   Un solo carattere variabile, Archivo, usato in larghezze diverse: largo e pesante per titoli e numeri
+   (come i numeri di un pettorale), normale per il testo. */
+:root{
+  --paper:#f3f2ea;--paper-2:#ecebe1;--ink:#141a15;--forest:#19211c;--forest-2:#243127;--lime:#ceff52;--lime-ink:#5b7f12;
+  --line:#d9dccf;--muted:#5b6456;
+  --sans:'Archivo',Arial,Helvetica,sans-serif;
+  --lift-1:0 1px 0 #fff inset,0 1px 2px #17241514,0 8px 22px -14px #17241538;
+  --lift-2:0 1px 0 #fff inset,0 2px 6px #17241512,0 26px 48px -26px #17241559;
+}
+html body{
+  font-family:var(--sans);font-optical-sizing:auto;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+  background-color:var(--paper);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .1 0 0 0 0 .14 0 0 0 0 .1 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"),radial-gradient(1200px 480px at 85% -10%,#e4f3c3 0,transparent 60%);
+  background-attachment:fixed;
+}
+h1,h2,h3{font-family:var(--sans);font-stretch:118%;font-weight:850;font-variation-settings:'wdth' 118}
+p{text-wrap:pretty}
+
+/* testata: fissa, traslucida */
+html body header.top{position:sticky;top:0;z-index:40;background:#f3f2eaf5;box-shadow:0 8px 20px -18px #17241566}
+html body .brand{font-stretch:125%;font-variation-settings:'wdth' 125;font-weight:900;letter-spacing:-1.2px}
+html body .brandmark{box-shadow:0 3px 0 #9fcb2c,0 6px 14px -6px #6f9a1a}
+html body .topnav button{font-weight:600;font-size:13.5px;position:relative;transition:color .2s}
+html body .topnav button:hover{color:var(--ink)}
+html body .topnav button.active{box-shadow:none}
+html body .topnav button.active:after{content:"";position:absolute;left:0;right:0;bottom:2px;height:3px;border-radius:3px;background:var(--lime);box-shadow:0 0 0 1px #9fcb2c inset}
+html body .backup{background:#fff;box-shadow:var(--lift-1);transition:transform .2s}
+html body .backup:hover{transform:translateY(-1px)}
+
+/* etichette e micro-testi: niente monospace, larghezza stretta e spaziatura misurata */
+html body .eyebrow,html body .micro{font-family:var(--sans);font-stretch:85%;font-variation-settings:'wdth' 85;font-weight:700;font-size:11px;letter-spacing:.16em}
+
+/* hero */
+html body .hero{box-shadow:0 30px 60px -30px #0e160f99,0 0 0 1px #2c3a2e inset;background-image:radial-gradient(ellipse at 79% 55%,#3a4e3b 0,transparent 50%),linear-gradient(160deg,#1d2820,#141b16)}
+html body .hero h1{font-stretch:125%;font-variation-settings:'wdth' 125;font-weight:900;letter-spacing:-.055em;line-height:.9}
+html body .hero h1 i{font-style:italic;text-shadow:0 0 38px #ceff5240}
+html body .hero p{font-size:16px}
+
+/* pannelli: profondità al posto dei soli bordi */
+html body .panel{border-color:#e2e4da;box-shadow:var(--lift-1)}
+html body .action{border-color:#e2e4da;box-shadow:var(--lift-1);transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s}
+html body .action:hover{transform:translateY(-3px);box-shadow:var(--lift-2)}
+html body .action:first-child{box-shadow:0 1px 0 #f3ffd4 inset,0 14px 30px -16px #7aa51f}
+html body .action b{font-stretch:112%;font-variation-settings:'wdth' 112;font-weight:800;letter-spacing:-.4px}
+html body .liveEntry{background:linear-gradient(120deg,#e3ead4,#edf2e2);box-shadow:0 0 0 1px #d4dcc4 inset}
+html body .sectionhead h2{font-weight:850}
+
+/* numeri: larghi, pesanti, tabellari */
+html body .readouts strong,html body .lsnums strong,html body .liveMetrics strong,html body .rd-metric strong,html body .cxNums strong,html body .cxGauge strong,html body .cxStage b,html body .phaseCard strong{font-family:var(--sans);font-stretch:125%;font-variation-settings:'wdth' 125;font-weight:850;font-variant-numeric:tabular-nums;letter-spacing:-.04em}
+html body .lsnums,html body .cxNums{box-shadow:0 22px 40px -26px #0d150f,0 0 0 1px #33413a inset;background-image:linear-gradient(160deg,#232b22,#181f19)}
+
+/* righe attività */
+html body .arow{transition:background .2s}
+html body .arow:hover{background:#f6f8ef}
+html body .arow b{font-weight:700}
+
+/* pulsanti */
+html body .btn{box-shadow:0 1px 0 #fff inset,0 1px 2px #17241512;transition:transform .15s,box-shadow .15s,background .15s}
+html body .btn:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 1px 0 #fff inset,0 6px 14px -8px #17241566}
+html body .btn:active:not(:disabled){transform:translateY(0)}
+html body .btn.primary,html body .primary{box-shadow:0 1px 0 #effcc9 inset,0 2px 0 #9fcb2c,0 8px 18px -10px #6f9a1a}
+
+/* finestre e avvisi */
+html body dialog{box-shadow:0 40px 80px -30px #0d150f99;border-color:#dfe2d6}
+html body #notice{box-shadow:0 18px 40px -16px #0d150fb3;font-weight:600}
+
+/* viste con stili propri (diario, dettaglio corsa, editor) */
+html body .ls h1,html body .rd h1,html body .runform h1,html body #livePanel h1,html body .cxHero h1{font-stretch:125%;font-variation-settings:'wdth' 125;font-weight:900}
+html body .rd-chart,html body .phaseTable{font-family:var(--sans)}
+html body .ls .panel,html body .rd .panel{box-shadow:var(--lift-1)}
+html body .ls .coach{background:linear-gradient(150deg,#e9f5cf,#dcedb8);box-shadow:var(--lift-1);transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s}
+html body .ls .coach:hover{transform:translateY(-3px);box-shadow:var(--lift-2)}
+html body .ls .lsbadge,html body .cxBadge,html body .cxTag,html body .cxRowChips small,html body .cxStage small{font-family:var(--sans);font-stretch:85%;font-variation-settings:'wdth' 85}
+html body .cxSession{box-shadow:var(--lift-2)}
+html body .phaseCard{box-shadow:0 20px 40px -24px #0d150f}
+
+.tabbar{display:none}
+@media(max-width:720px){
+  .tabbar{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;z-index:45;left:10px;right:10px;bottom:max(10px,env(safe-area-inset-bottom));background:#19211c;border-radius:20px;padding:6px;box-shadow:0 18px 40px -14px #0d150fb3,0 0 0 1px #2f3d31 inset}
+  .tabbar button{display:grid;justify-items:center;gap:3px;background:none;border:0;color:#aebba7;font-size:11px;font-weight:600;padding:7px 2px;border-radius:14px;min-height:48px}
+  .tabbar button.active{background:#ceff52;color:#19211c}
+  body[data-view=live] .tabbar{display:none}
+  body[data-view=live] main{padding-bottom:46px}
+  html body main{padding-bottom:110px}
+  html body .foot{padding-bottom:100px}
+  html body #notice{bottom:calc(92px + env(safe-area-inset-bottom))}
+  html body .cxNums strong{white-space:nowrap}
+}
+@media(prefers-reduced-motion:reduce){html body .action,html body .btn,html body .ls .coach,html body .backup{transition:none}html body .action:hover,html body .btn:hover,html body .ls .coach:hover{transform:none}}
+@media(max-width:600px){html body{background-attachment:scroll}}
