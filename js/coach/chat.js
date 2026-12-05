@@ -81,6 +81,11 @@ const CoachChat = (() => {
     // domanda sul futuro («fra quanto arrivo a 5 km?») oppure richiesta per oggi («vorrei arrivare almeno a 25 minuti di corsa»)
     const asks = /quando|fra quanto|tra quanto|quanto manca|manca (molto|tanto|poco)|riuscir|sar(o|ei) pronto/.test(t) || (/arriv(o|are|ero) a/.test(t) && /\?|quanto|quando/.test(t));
     let m;
+    // «5 minuti in più», «altri 5 minuti», «aggiungi 5 minuti», «10 minuti in meno»: si sommano alla seduta di adesso
+    if (!asks && ((m = t.match(/(\d{1,3})\s*(?:min\w*|')\s*(?:di corsa |a correre |correndo )?(in piu|di piu|in meno|di meno)\b/)) || (m = t.match(/\b(?:altri|aggiung\w* (?:altri )?|toglimi|togli)\s*(\d{1,3})\s*(?:min\w*|')/)))) {
+      const less = /in meno|di meno|\btogli/.test(t), n = +m[1];
+      if (n > 0) return { type: 'minDelta', delta: less ? -n : n, run: /di corsa|a correre|correndo|\bcorr/.test(t) };
+    }
     if (!asks && (m = t.match(/(\d{1,2}(?:[.,]\d{1,2})?)\s*(km|kilom|chilom)/)) && WANT.test(t)) return { type: 'km', km: +m[1].replace(',', '.') };
     if (!asks && ((m = t.match(/(\d{1,3})\s*(?:min\w*|')\s*(?:di corsa|correndo|a correre|di fila|corsi)/)) || (m = t.match(/\bcorr\w*\s+(?:almeno |per |circa |tipo )*(\d{1,3})\s*(?:min\w*|')/)))) return { type: 'runMin', min: +m[1] };
     if (!asks && (m = t.match(/(\d{1,3})\s*(min|minuti|')/)) && (WANT.test(t) || /in tutto|total[ei]|complessiv|durat\w*|deve (essere|durare)|dev essere|\b(uscita|seduta|allenamento|corsa|sessione) da \d/.test(t)) && !/\b(solo|soltanto|massimo|al massimo|non piu di|a disposizione|ho \d)/.test(t)) return { type: 'min', min: +m[1] };
@@ -152,8 +157,17 @@ const CoachChat = (() => {
   function insert(t, b) {
     const where = /all inizio|prima della corsa|per iniziare|per primo|subito/.test(t) ? 'start' : /alla fine|in fondo|per finire|per ultimo|prima del defatic/.test(t) ? 'end' : 'middle';
     const take = /(ricav|prend|togli|sottra|rubal|rubalo|levalo|leva)\w* .*(riscald|defatic|cammin)|(riscald|defatic)\w* (piu cort|di meno)|stessa durata|senza allungare|durata (resta|uguale)/.test(t);
-    const desc = P().words(b.sec) + ' a ' + P().paceText(b.pace) + ' (' + (Math.round(36000 / b.pace) / 10).toLocaleString('it-IT') + ' km/h)';
-    return { text: 'Ok, aggiungo ' + desc + ' ' + { start: 'all’inizio della corsa', end: 'alla fine della corsa', middle: 'in mezzo alla corsa' }[where] + (take ? ', togliendo quel tempo da riscaldamento e defaticamento' : '') + '.', set: { wish: { type: 'insert', block: { sec: b.sec, pace: b.pace }, where, take } } };
+    const desc = P().words(b.sec) + (b.pace ? ' a ' + P().paceText(b.pace) + ' (' + (Math.round(36000 / b.pace) / 10).toLocaleString('it-IT') + ' km/h)' : ' al tuo ritmo veloce');
+    return { text: 'Ok, aggiungo ' + desc + ' ' + { start: 'all’inizio della corsa', end: 'alla fine della corsa', middle: 'in mezzo alla corsa' }[where] + (take ? ', togliendo quel tempo da riscaldamento e defaticamento' : '') + '.', set: { wish: { type: 'insert', block: b.pace ? { sec: b.sec, pace: b.pace } : { sec: b.sec, kind: 'fast' }, where, take } } };
+  }
+  // «aggiungi 5 minuti di sprint in mezzo alla corsa»: un blocco veloce senza ritmo scritto (lo sceglie il coach)
+  const NUM_WORDS = { un: 1, uno: 1, due: 2, tre: 3, quattro: 4, cinque: 5, sei: 6, sette: 7, otto: 8, nove: 9, dieci: 10 };
+  function fastBlockOf(t) {
+    if (!/\b(aggiung\w*|inserisc\w*|inserire|metti\w*|infila\w*|ci metto|ci metti|vorrei|voglio|fammi|fai)\b|in mezzo|in piu/.test(t)) return null;
+    const m = t.match(/(\d{1,2}(?:[.,]5)?|un|uno|due|tre|quattro|cinque|sei|sette|otto|nove|dieci)\s*(minuti|minuto|min\b|′|')\s*(di |a |al |in )?(sprint|scatt\w*|veloc\w*|allungo|ritmo (veloce|sostenuto|forte|medio)|corsa (veloce|sostenuta|forte|svelta)|fartlek)/);
+    if (!m) return null;
+    const n = NUM_WORDS[m[1]] || +m[1].replace(',', '.');
+    return n > 0 && n <= 30 ? { sec: Math.round(n * 60) } : null;
   }
   function custom(t, blocks, ctx) {
     const tr = TERRAIN_RE.find(([, re]) => re.test(t));
@@ -169,6 +183,7 @@ const CoachChat = (() => {
     // «aggiungi 5 minuti a 12 km/h in mezzo alla corsa»: un blocco in più nella seduta di adesso, non una seduta nuova
     if (blocks.length === 1 && /\b(aggiung\w*|inserisc\w*|inserire|metti\w*|infila\w*|ci metto|ci metti|in piu|in mezzo)\b/.test(t)) return insert(t, blocks[0]);
     if (blocks.length) return custom(t, blocks, ctx);
+    { const fb = fastBlockOf(t); if (fb) return insert(t, fb) }
     // pendenza del tapis roulant: «che pendenza metto?», «metti la pendenza al 2%», «togli la pendenza»
     if (/pendenz|inclinaz/.test(t)) { const a = incline(t, ctx); if (a) return a }
     // «abbassa il riscaldamento a 6 minuti»: cambia solo quella parte, non tutta la seduta
@@ -188,8 +203,18 @@ const CoachChat = (() => {
 
   // ——— risposte ———
   const WISH_ASK = { more: 'correre un po’ di più', moreKm: 'fare più km', moreTime: 'correre più minuti', less: 'fare meno', harder: 'una seduta più intensa', easier: 'una seduta più facile', lessWalk: 'camminare meno', moreWalk: 'recuperare di più camminando', longerRuns: 'frazioni di corsa più lunghe', fewerReps: 'meno ripetizioni' };
-  function preference(t, unit, wish, { p }) {
+  function preference(t, unit, wish, { p, plan }) {
     const set = {}, parts = [];
+    // «5 minuti in più»: diventa una durata precisa partendo dalla seduta di adesso
+    if (wish?.type === 'minDelta') {
+      const s = plan?.session;
+      if (!s) return { text: 'Oggi non ho una seduta da allungare o accorciare. Dimmi quanti minuti vuoi in tutto, per esempio «30 minuti in tutto».' };
+      const now = Math.round((wish.run ? s.run : s.total) / 60), min = Math.max(wish.run ? 1 : 5, now + wish.delta);
+      wish = wish.run ? { type: 'runMin', min } : { type: 'min', min };
+      parts.push((wish.type === 'runMin' ? 'corsa da ' + now + ' a ' + min + ' minuti' : 'seduta da ' + now + ' a ' + min + ' minuti in tutto'));
+      set.wish = wish;
+      return { text: 'Capito: ' + parts[0] + '. Ho ricalcolato la proposta qui sopra.', set };
+    }
     if (unit) { set.unit = unit; parts.push(unit === 'km' ? 'd’ora in poi ragiono in chilometri, le sedute te le indico in km, con il tempo solo come riferimento' : 'd’ora in poi ti indico le sedute a tempo, in minuti') }
     if (wish) {
       set.wish = wish;

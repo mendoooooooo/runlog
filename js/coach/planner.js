@@ -469,11 +469,18 @@ const CoachPlanner = (() => {
   // si toglie da riscaldamento e defaticamento, così la durata totale non cambia
   function insertBlock(plan, ctx, w, result, tm) {
     if (ctx.checkin.feeling === 'pain') return result(false, 'con un dolore oggi non aggiungo niente.');
-    const steps = plan.session.steps.map(s => ({ ...s })), b = w.block;
+    const steps = plan.session.steps.map(s => ({ ...s }));
     const isRun = s => s.type === 'run' || s.type === 'fast', runs = steps.filter(isRun);
     // il ritmo facile di riferimento: sul tapis roulant quello della tua corsetta in palestra
     const easy = (tm && Math.max(0, ...runs.filter(s => s.type === 'run').map(s => s.pace || 0))) || ctx.p.easyPace || ctx.p.ref?.runPace || 450;
     if (!runs.length) return result(false, 'in questa seduta non c’è corsa in cui inserirlo.');
+    // «5 minuti di sprint» senza ritmo: uso il tuo ritmo veloce (quello registrato in palestra, altrimenti ~15% più svelto del facile)
+    let chosen = false, b = w.block;
+    if (!b.pace) {
+      const refRuns = tm ? (ctx.settings.treadmillRef?.blocks || []).filter(x => x.kind !== 'walk' && x.pace) : [];
+      const jog = refRuns.length ? Math.max(...refRuns.map(x => x.pace)) : easy, top = refRuns.length ? Math.min(...refRuns.map(x => x.pace)) : 0;
+      b = { ...b, pace: top && top < jog * .88 ? top : Math.round(easy * .85 / 15) * 15 }; chosen = true;
+    }
     const fast = b.pace < easy * .95;
     const nb = { type: fast ? 'fast' : 'run', sec: b.sec, pace: b.pace, km: b.sec / b.pace, label: (fast ? 'Veloce ' : 'Corsa ') + paceText(b.pace), note: (tm ? 'Imposta ' : 'Ritmo ') + speedText(b.pace) + ' (' + paceText(b.pace) + '). ' + (fast ? 'Il blocco che hai chiesto: sostenuto ma in controllo.' : 'Il blocco che hai chiesto.') };
     let i;
@@ -500,7 +507,7 @@ const CoachPlanner = (() => {
     if (tm) tmRebuild(plan, steps);
     else { steps.forEach(s => { s.sec = Math.round(s.sec); s.km = s.pace ? s.sec / s.pace : s.km }); plan.session = { ...finish(steps, plan.next?.runPace || easy), steps }; plan.title += ' + ' + words(b.sec) + ' a ' + paceText(b.pace) }
     const total = plan.session.total, no = upBlocked(plan, ctx);
-    const text = 'aggiungo ' + words(b.sec) + ' a ' + paceText(b.pace) + ' (' + speedText(b.pace) + ') ' + { start: 'all’inizio della corsa', end: 'alla fine della corsa', middle: 'in mezzo alla corsa' }[w.where || 'middle'] + '. ' + (w.take ? (took >= b.sec - 30 ? 'Il tempo l’ho tolto da riscaldamento e defaticamento: la durata resta di ' + Math.round(total / 60) + ' minuti.' : 'Ho tolto ' + words(took) + ' da riscaldamento e defaticamento (di più non si può: servono almeno 3′ e 2′), quindi la seduta passa da ' + Math.round(oldTotal / 60) + ' a ' + Math.round(total / 60) + ' minuti.') : 'La seduta passa da ' + Math.round(oldTotal / 60) + ' a ' + Math.round(total / 60) + ' minuti.') + (fast && b.pace < easy * .85 ? ' È un ritmo impegnativo per te (il tuo facile è ' + paceText(easy) + '): se a metà è troppo, scendi di 0,5–1 km/h.' : '');
+    const text = 'aggiungo ' + words(b.sec) + (chosen ? ' al tuo ritmo veloce, ' : ' a ') + paceText(b.pace) + ' (' + speedText(b.pace) + ') ' + { start: 'all’inizio della corsa', end: 'alla fine della corsa', middle: 'in mezzo alla corsa' }[w.where || 'middle'] + '. ' + (w.take ? (took >= b.sec - 30 ? 'Il tempo l’ho tolto da riscaldamento e defaticamento: la durata resta di ' + Math.round(total / 60) + ' minuti.' : 'Ho tolto ' + words(took) + ' da riscaldamento e defaticamento (di più non si può: servono almeno 3′ e 2′), quindi la seduta passa da ' + Math.round(oldTotal / 60) + ' a ' + Math.round(total / 60) + ' minuti.') : 'La seduta passa da ' + Math.round(oldTotal / 60) + ' a ' + Math.round(total / 60) + ' minuti.') + (fast && b.pace < easy * .85 ? ' È un ritmo impegnativo per te (il tuo facile è ' + paceText(easy) + '): se a metà è troppo, scendi di 0,5–1 km/h.' : '');
     plan.custom = plan.custom || false;
     result(true, text);
     if (no && fast) plan.wishResult.caution = shortWhy(no);
