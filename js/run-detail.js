@@ -85,7 +85,7 @@ function openRun(id) {
 
   const rows = splits.map((s,i) => {
     const first='<tr data-split="'+i+'"><td><button type="button" class="splitPick">'+splitLabel(i)+'</button></td>';
-    const elev = s.elev == null || s.elev === '' ? '—' : (s.elev>0?'+':'')+num(s.elev)+' m';
+    const elev = (s.elev == null || s.elev === '' ? '—' : (s.elev>0?'+':'')+num(s.elev)+' m')+(s.incline!=null?' · '+num(s.incline)+'%':'');
     if(steps[i]===null)return first+'<td>—</td><td></td><td>'+elev+'</td></tr>';
     return first+'<td>'+fmtPace(steps[i])+'</td><td><i style="width:'+Math.max(3,95*(fastest/steps[i])**3)+'%"></i></td><td>'+elev+'</td></tr>';
   }).join('');
@@ -93,9 +93,9 @@ function openRun(id) {
     '<article class="rd"><button class="btn" id="rd-back">← Attività e statistiche</button><header class="rd-intro"><div class="eyebrow">Scheda attività · '+date+'</div><h1>'+esc(run.title)+'</h1>'+(run.caption?'<p>'+esc(run.caption)+'</p>':'')+'</header><div class="rd-buttons"><button class="btn primary" id="rd-edit">Modifica corsa</button><button class="btn" id="rd-remove">Elimina corsa</button></div>'+
     '<section class="rd-metrics">'+metric('Distanza',num(run.km),'km')+metric('Tempo in movimento',fmtTime(run.moving))+metric('Passo medio',fmtPace(run.moving/run.km),'/km')+metric('Calorie stimate',calories??'—',calories!==null?'kcal':'')+'</section>'+
     '<section class="panel"><h2>Percorso</h2>'+((run.points||[]).length?'<div id="rd-map" class="rd-map"></div>':'<p class="muted">Questa attività non ha ancora un percorso. Puoi disegnarlo da «Modifica corsa».</p>')+'</section>'+
-    '<div class="rd-cols"><section class="panel"><div class="eyebrow">Analisi / 01</div><h2>Intertempi</h2>'+(rows?'<table><thead><tr><th>Km</th><th>Passo</th><th></th><th>Dislivello</th></tr></thead><tbody>'+rows+'</tbody></table>':'<p class="muted">Nessun intertempo inserito.</p>')+'</section><section class="panel"><div class="eyebrow">Analisi / 02</div><h2>Passo</h2>'+graph()+'</section></div>'+
+    '<div class="rd-cols"><section class="panel"><div class="eyebrow">Analisi / 01</div><h2>Intertempi</h2>'+(rows?'<table><thead><tr><th>Km</th><th>Passo</th><th></th><th>'+(run.place==='treadmill'?'Dislivello · pendenza':'Dislivello')+'</th></tr></thead><tbody>'+rows+'</tbody></table>':'<p class="muted">Nessun intertempo inserito.</p>')+'</section><section class="panel"><div class="eyebrow">Analisi / 02</div><h2>Passo</h2>'+graph()+'</section></div>'+
     '<section class="rd-metrics">'+metric('Tempo trascorso',fmtTime(elapsed))+metric('Passo complessivo medio',fmtPace(elapsed/run.km),'/km')+metric('Intertempo più veloce',fastest?fmtPace(fastest):'—',fastest?'/km':'')+'</section>'+
-    (blocks.length?'<section class="panel"><h2>Struttura allenamento</h2><ol>'+routineGroups(blocks).map(g=>'<li><strong>'+g[0].reps+' ×</strong> ('+g.map(b=>esc(labels[b.type])+' '+num(b.value)+' '+esc(b.unit)).join(' → ')+')</li>').join('')+'</ol></section>':'')+
+    (blocks.length?'<section class="panel"><h2>Struttura allenamento</h2><ol>'+routineGroups(blocks).map(g=>'<li><strong>'+g[0].reps+' ×</strong> ('+g.map(b=>esc(labels[b.type])+' '+num(b.value)+' '+esc(b.unit)+(b.incline!=null?' · pendenza '+num(b.incline)+'%':'')).join(' → ')+')</li>').join('')+'</ol></section>':'')+
     ((run.bests||[]).length?'<section class="panel"><h2>Prestazioni cronometrate</h2><ul>'+run.bests.map(b=>'<li>'+num(b.km*1000)+' m · '+fmtTime(b.seconds)+'</li>').join('')+'</ul></section>':'')+
 
     (run.actualPhases?.length?'<section class="panel"><h2>Blocchi effettivi GPS</h2>'+phaseTable(['N°','Tipo di blocco','Tempo','Durata'],run.actualPhases.map((p,i)=>{

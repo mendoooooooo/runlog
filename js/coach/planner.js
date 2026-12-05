@@ -130,6 +130,7 @@ const CoachPlanner = (() => {
       if (plan.treadmill) { plan = treadmillWish(plan, ctx); plan = treadmillBudget(plan, ctx) }
       else { plan = applyWish(plan, ctx); plan = applyBudget(plan, ctx) }
     }
+    if (settings.terrain === 'treadmill' && plan.kind !== 'rest') plan = tmIncline(plan, ctx);
     plan = applyUnit(plan, ctx);
     plan.when = plan.when || when;
     plan.readiness = rd;
@@ -733,6 +734,34 @@ const CoachPlanner = (() => {
     plan.notes = [...(plan.notes || []), text + ' Pendenza all’1%.'];
     plan.ifHard = 'Se il ritmo veloce è troppo, scendi di 0,5–1 km/h: conta finire la seduta in controllo.';
     return true;
+  }
+  // pendenza consigliata per ogni blocco sul tapis roulant. Di base 1% nella corsa (compensa l'assenza di vento);
+  // se nelle tue corse in palestra hai segnato la pendenza, parto dalla tua; se me ne chiedi una, uso quella.
+  const pctText = n => n.toLocaleString('it-IT') + '%';
+  function tmIncline(plan, ctx) {
+    const steps = plan.session?.steps; if (!steps?.length) return plan;
+    const mine = (ctx.settings.treadmillRef?.blocks || []).filter(b => b.kind !== 'walk' && Number.isFinite(b.incline)).map(b => b.incline).sort((a, b) => a - b);
+    const usual = mine.length ? mine[Math.floor(mine.length / 2)] : null;
+    const easyDay = ['recovery', 'restart', 'comeback'].includes(plan.kind) || ctx.rd.score < 55 || ['tired', 'sore'].includes(ctx.checkin.feeling);
+    const asked = Number.isFinite(ctx.checkin.incline) ? ctx.checkin.incline : null;
+    const run = asked ?? (usual != null ? clamp(usual, 0, easyDay ? 1.5 : 3) : 1);
+    const pct = { warm: 1, walk: 1, cool: 0, run, fast: asked ?? Math.min(run, 1) };
+    for (const s of steps) {
+      s.incline = pct[s.type] ?? 1;
+      const note = (s.note || '').replace(/,\s*pendenza \d+(?:[.,]\d)?%/i, '').replace(/\s*Pendenza \d+(?:[.,]\d)?%\.?/i, '').trim();
+      s.note = /^Imposta [^.]*?\)\./.test(note) ? note.replace(/^(Imposta [^.]*?\))\./, '$1, pendenza ' + pctText(s.incline) + '.')
+        : /^Imposta/.test(note) ? note + ' · pendenza ' + pctText(s.incline) : 'Pendenza ' + pctText(s.incline) + '. ' + note;
+    }
+    const has = t => steps.some(s => s.type === t);
+    const why = asked != null ? 'come mi hai chiesto'
+      : usual != null ? (run < usual ? 'un po’ meno del tuo solito ' + pctText(usual) + ', perché oggi conta recuperare' : 'come fai di solito in palestra')
+      : 'compensa l’assenza di vento e rende la corsa simile a quella all’aperto';
+    const parts = ['Pendenza: ' + pctText(run) + ' nella corsa (' + why + ')'];
+    if (has('fast') && pct.fast !== run) parts.push(pctText(pct.fast) + ' nei tratti veloci, dove la velocità basta già');
+    parts.push(pctText(1) + ' nel riscaldamento' + (has('walk') ? ' e nelle camminate' : ''), pctText(0) + ' nel defaticamento');
+    plan.notes = [...(plan.notes || []).map(n => n.replace(/ ?Pendenza all’1%(: compensa l’assenza di vento)?\./g, '').replace('tieni la pendenza all’1% e ', '')), parts.join(', ') + '.'];
+    plan.incline = { run, fast: pct.fast, usual, asked, text: parts.join(', ') + '.' };
+    return plan;
   }
   // tapis roulant: la seduta a blocchi viene costruita dopo, quindi richieste e minuti a disposizione
   // si applicano qui, sui blocchi veri (altrimenti la modifica andrebbe persa).

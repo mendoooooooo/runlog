@@ -169,6 +169,8 @@ const CoachChat = (() => {
     // «aggiungi 5 minuti a 12 km/h in mezzo alla corsa»: un blocco in più nella seduta di adesso, non una seduta nuova
     if (blocks.length === 1 && /\b(aggiung\w*|inserisc\w*|inserire|metti\w*|infila\w*|ci metto|ci metti|in piu|in mezzo)\b/.test(t)) return insert(t, blocks[0]);
     if (blocks.length) return custom(t, blocks, ctx);
+    // pendenza del tapis roulant: «che pendenza metto?», «metti la pendenza al 2%», «togli la pendenza»
+    if (/pendenz|inclinaz/.test(t)) { const a = incline(t, ctx); if (a) return a }
     // obiettivo, terreno e "oggi salto" cambiano il check-in
     // «vorrei arrivare a 30 minuti senza fermarmi» è un traguardo; «vorrei arrivare ad almeno 30 minuti» (oggi) no
     if (/\b(obiettivo|traguardo|il mio scopo)\b/.test(t) || (/\b(vorrei arrivare|voglio arrivare|punto a)\b/.test(t) && !/almeno|oggi|in questa|stavolta|questa volta|seduta|sessione|allenamento|uscita|totali|in tutto/.test(t))) { const g = GOAL_RE.find(([, re]) => re.test(t)); if (g) return goalSet(g[0]) }
@@ -208,7 +210,21 @@ const CoachChat = (() => {
     return { text: 'Per oggi non ho richieste tue in sospeso, quindi la seduta è quella calcolata da me: ' + plan.title + now + '. Dimmi cosa vuoi cambiare, per esempio «25 minuti in tutto», «più corsa» o «più facile».', set: { refresh: true } };
   }
   function refresh(t, { plan }) { return { text: 'Ecco la proposta di adesso: ' + plan.title + (plan.session ? ' (' + Math.round(plan.session.total / 60) + ' minuti, di cui ' + Math.round(plan.session.run / 60) + ' di corsa)' : '') + '. Se ti aspettavi un cambiamento che non vedi, dimmelo con parole tue, per esempio «vorrei 25 minuti di corsa» o «più km».', set: { refresh: true } } }
-  function reset() { return { text: 'Fatto: ho tolto le richieste di oggi (anche il limite di tempo) e torno alla proposta che avevo calcolato io.', set: { wish: null, budget: 0 } } }
+  function incline(t, ctx) {
+    const plan = ctx?.plan, cur = plan?.incline;
+    if (/\b(togli\w*|senza|zero|niente|nessuna)\b/.test(t) && !/\d/.test(t)) return { text: 'Va bene, corsa senza pendenza (0%).', set: { incline: 0 } };
+    const n = t.match(/(-?\d{1,2}(?:[.,]\d)?)\s*(%|per ?cento)?/);
+    if (n && /\b(metti\w*|imposta\w*|vorrei|voglio|mettere|usa|al|a|con|preferisco)\b/.test(t)) {
+      const v = Math.round(+n[1].replace(',', '.') * 10) / 10;
+      if (!(v >= -5 && v <= 15)) return { text: 'Una pendenza così non te la imposto: per correre resta tra 0% e 15%. Dimmi un valore in quell’intervallo.' };
+      return { text: 'Va bene, nella corsa metto la pendenza al ' + v.toLocaleString('it-IT') + '%.' + (v > 3 ? ' Sopra il 3% la fatica sale parecchio: se il respiro si fa corto, abbassa la velocità invece di fermarti.' : ''), set: { incline: v } };
+    }
+    if (/\b(piu|aumenta\w*|alza\w*)\b/.test(t) && cur) { const v = Math.min(15, cur.run + 1); return { text: 'Va bene, alzo la pendenza della corsa a ' + v.toLocaleString('it-IT') + '%.', set: { incline: v } } }
+    if (/\b(meno|diminuisc\w*|abbass\w*|riduc\w*)\b/.test(t) && cur) { const v = Math.max(0, cur.run - 1); return { text: 'Va bene, abbasso la pendenza della corsa a ' + v.toLocaleString('it-IT') + '%.', set: { incline: v } } }
+    if (cur) return { text: cur.text + ' Se vuoi un valore diverso, scrivimi per esempio «metti la pendenza al 2%».' };
+    return { text: 'Sul tapis roulant metti 1% di pendenza nella corsa: compensa l’assenza di vento. 1% anche nel riscaldamento e nelle camminate, 0% nel defaticamento. Se oggi corri in palestra, scegli «Tapis roulant» come terreno e te la indico blocco per blocco.' };
+  }
+  function reset() { return { text: 'Fatto: ho tolto le richieste di oggi (anche il limite di tempo) e torno alla proposta che avevo calcolato io.', set: { wish: null, budget: 0, incline: null } } }
   function goalSet(goal) {
     const names = { '10k': 'arrivare ai 10 km', '5k': 'correre 5 km', run30: 'correre 30 minuti senza fermarti', faster: 'diventare più veloce', fitness: 'stare in forma, senza fretta' };
     return { text: 'Segnato: il tuo traguardo è ' + names[goal] + '. Da adesso il percorso e le stime puntano lì.', set: { goal } };

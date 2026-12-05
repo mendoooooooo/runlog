@@ -32,7 +32,7 @@ const RunCoach = (() => {
     const blocks = [];
     for (const g of groups.filter(Boolean)) for (let i = 0; i < g.reps; i++) for (const b of g.phases) {
       if (!b.pace || b.type === 'rest') continue;
-      blocks.push({ sec: Math.round(b.unit === 'min' ? b.value * 60 : b.value / 1000 * b.pace), pace: b.pace, ...(b.type === 'walk' ? { kind: 'walk' } : b.type === 'fast' ? { kind: 'run' } : {}) });
+      blocks.push({ sec: Math.round(b.unit === 'min' ? b.value * 60 : b.value / 1000 * b.pace), pace: b.pace, ...(b.type === 'walk' ? { kind: 'walk' } : b.type === 'fast' ? { kind: 'run' } : {}), ...(Number.isFinite(b.incline) ? { incline: b.incline } : {}) });
     }
     return blocks.length ? { source: 'run', date: r.date, title: r.title, blocks, total: { km: r.km, sec: r.moving } } : null;
   }
@@ -238,6 +238,7 @@ const RunCoach = (() => {
         if ('goal' in set) state.goal = set.goal;
         if ('unit' in set) state.unit = set.unit;
         if ('treadmillRef' in set) state.treadmillRef = set.treadmillRef;
+        if ('incline' in set) { if (set.incline == null) delete state.checkin.incline; else state.checkin.incline = set.incline }
         if ('variant' in set) state.checkin.variant = (state.checkin.variant || 0) + set.variant;
         const prevWish = state.checkin.wish;
         // un blocco aggiunto si somma alla modifica già fatta (durata, ritmo…), non la sostituisce
@@ -257,6 +258,7 @@ const RunCoach = (() => {
           else if (r) text += '\n\n' + (r.applied ? 'Ecco cosa cambia: ' : 'Però: ') + r.text;
           if (r && r.canForce) { text += '\n\nVuoi aumentare comunque?'; pendingForce = set.wish }
         }
+        else if ('incline' in set) { const pl = compute().plan; text += pl.incline ? '\n\n' + pl.incline.text : '\n\nLa pendenza vale per le sedute sul tapis roulant: quando scegli «Tapis roulant» come terreno la trovi in ogni blocco.' }
         else if (set.terrain || set.variant) { const pl = compute().plan; if (pl.session) text += '\n\nLa mia proposta: ' + pl.title.replace(/^Tapis roulant: /, '') + ' (' + Math.round(pl.session.total / 60) + ' minuti con riscaldamento e defaticamento, circa ' + P.kmText(pl.session.km) + ' km).' }
         chatLog.push({ who: 'coach', text, choice: !!pendingForce });
         rerender();
