@@ -171,6 +171,8 @@ const CoachChat = (() => {
     if (blocks.length) return custom(t, blocks, ctx);
     // pendenza del tapis roulant: «che pendenza metto?», «metti la pendenza al 2%», «togli la pendenza»
     if (/pendenz|inclinaz/.test(t)) { const a = incline(t, ctx); if (a) return a }
+    // «abbassa il riscaldamento a 6 minuti»: cambia solo quella parte, non tutta la seduta
+    { const parts = partsOf(t); if (parts) return partSet(parts) }
     // obiettivo, terreno e "oggi salto" cambiano il check-in
     // «vorrei arrivare a 30 minuti senza fermarmi» è un traguardo; «vorrei arrivare ad almeno 30 minuti» (oggi) no
     if (/\b(obiettivo|traguardo|il mio scopo)\b/.test(t) || (/\b(vorrei arrivare|voglio arrivare|punto a)\b/.test(t) && !/almeno|oggi|in questa|stavolta|questa volta|seduta|sessione|allenamento|uscita|totali|in tutto/.test(t))) { const g = GOAL_RE.find(([, re]) => re.test(t)); if (g) return goalSet(g[0]) }
@@ -210,6 +212,32 @@ const CoachChat = (() => {
     return { text: 'Per oggi non ho richieste tue in sospeso, quindi la seduta è quella calcolata da me: ' + plan.title + now + '. Dimmi cosa vuoi cambiare, per esempio «25 minuti in tutto», «più corsa» o «più facile».', set: { refresh: true } };
   }
   function refresh(t, { plan }) { return { text: 'Ecco la proposta di adesso: ' + plan.title + (plan.session ? ' (' + Math.round(plan.session.total / 60) + ' minuti, di cui ' + Math.round(plan.session.run / 60) + ' di corsa)' : '') + '. Se ti aspettavi un cambiamento che non vedi, dimmelo con parole tue, per esempio «vorrei 25 minuti di corsa» o «più km».', set: { refresh: true } } }
+  // parti della seduta: riscaldamento, defaticamento o la corsa (quest'ultima solo se dici che il resto resta uguale,
+  // altrimenti «vorrei 30 minuti di corsa» allunga tutto in proporzione)
+  const KEEP_REST = /il resto|resto (uguale|com|cosi)|solo la corsa|la parte di corsa|corsa (centrale|principale)|lascia\w* (uguale|stess|com|cosi|invariat)|senza toccare/;
+  function partsOf(t) {
+    if (!/riscald|defatic|raffredd/.test(t) && !KEEP_REST.test(t)) return null;
+    // domande («il riscaldamento di 5 minuti basta?») e racconti di uscite passate non cambiano la seduta
+    if (/\?\s*$/.test(t) && /\b(va bene|basta|bastano|e giusto|e troppo|e poco|serve|servono|perche|quanto|meglio)\b/.test(t)) return null;
+    if (/\b(ho fatto|ho corso|ho camminato|ieri|l altra volta|la volta scorsa)\b/.test(t)) return null;
+    const pieces = t.replace(/\s(e|poi|mentre)\s(?=(il |la |lo |l )?(riscald|defatic|raffredd|cors))/g, '|').split(/[|,;]/);
+    const out = [];
+    for (const x of pieces) {
+      const part = /riscald/.test(x) ? 'warm' : /defatic|raffredd/.test(x) ? 'cool' : /\bcors\w*|\bcorrere\b/.test(x) && KEEP_REST.test(t) ? 'run' : null;
+      if (!part || out.some(o => o.part === part)) continue;
+      const n = x.match(/(\d{1,3}(?:[.,]5)?)\s*(minuti|minuto|min\b|′|')?/);
+      if (!n) { if (/\b(niente|senza|togli\w*|elimina\w*|leva\w*|salta\w*|via)\b/.test(x) && part !== 'run') out.push({ part, min: 0 }); continue }
+      const v = +n[1].replace(',', '.');
+      const down = /\b(accorci\w*|abbass\w*|riduc\w*|togli\w*|leva\w*|diminui\w*|meno)\b/.test(x), up = /\b(allung\w*|aument\w*|alza\w*|aggiung\w*|in piu|di piu)\b/.test(x);
+      const absolute = /\b(a|da|fino a|sui|su)\s+\d/.test(x) || (!down && !up);
+      out.push(absolute ? { part, min: v } : { part, delta: down ? -v : v });
+    }
+    return out.length ? out : null;
+  }
+  function partSet(parts) {
+    const names = { warm: 'il riscaldamento', cool: 'il defaticamento', run: 'la corsa' };
+    return { text: 'Va bene, cambio solo ' + parts.map(q => names[q.part]).join(' e ') + ', il resto della seduta resta com’è.', set: { wish: { type: 'part', parts } } };
+  }
   function incline(t, ctx) {
     const plan = ctx?.plan, cur = plan?.incline;
     if (/\b(togli\w*|senza|zero|niente|nessuna)\b/.test(t) && !/\d/.test(t)) return { text: 'Va bene, corsa senza pendenza (0%).', set: { incline: 0 } };
@@ -320,6 +348,8 @@ const CoachChat = (() => {
     return { text: 'Ecco come ci sono arrivato:\n' + lines + (plan.readiness ? '\n• Prontezza di oggi: ' + plan.readiness.score + '/100' + (plan.readiness.notes.length ? ' (' + plan.readiness.notes.join(', ') + ')' : '') + '.' : '') + '\n\nIn sintesi: ' + (plan.lever ? 'cambio una sola cosa, da «' + plan.lever.from + '» a «' + plan.lever.to + '».' : 'non cambio la struttura, oggi conta consolidare.') };
   }
   function budget(t, ctx) {
+    // «il riscaldamento di 5 minuti basta?» parla di una parte, non del tempo a disposizione
+    if (/riscald|defatic|raffredd/.test(t)) return null;
     const m = t.match(/(\d{1,3})\s*(min|minuti|')/);
     let minutes = m ? +m[1] : /mezz ?ora/.test(t) ? 30 : /un ora/.test(t) ? 60 : 20;
     minutes = Math.max(10, Math.min(120, minutes));

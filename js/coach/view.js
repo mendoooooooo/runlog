@@ -94,7 +94,7 @@ const RunCoach = (() => {
   }
   const kmShort = k => k < 1 ? Math.round(k * 1000 / 50) * 50 + ' m' : P.kmText(Math.round(k * 10) / 10) + ' km';
   const runKm = s => s.steps.filter(x => x.type === 'run' || x.type === 'fast').reduce((a, x) => a + (x.km || 0), 0);
-  const WISH_TEXT = { runMin: 'Più minuti di corsa', more: 'Correre di più', moreKm: 'Più km', moreTime: 'Più minuti', less: 'Seduta più corta', harder: 'Più intensa', easier: 'Più facile', lessWalk: 'Meno camminata', moreWalk: 'Più recupero', longerRuns: 'Frazioni più lunghe', fewerReps: 'Meno ripetizioni', insert: 'Un blocco in più' };
+  const WISH_TEXT = { runMin: 'Più minuti di corsa', more: 'Correre di più', moreKm: 'Più km', moreTime: 'Più minuti', less: 'Seduta più corta', harder: 'Più intensa', easier: 'Più facile', lessWalk: 'Meno camminata', moreWalk: 'Più recupero', longerRuns: 'Frazioni più lunghe', fewerReps: 'Meno ripetizioni', insert: 'Un blocco in più', part: 'Una parte cambiata' };
   const wishText = w => w.type === 'custom' ? 'Seduta scritta da te (' + w.blocks.length + ' blocchi)' : w.type === 'km' ? String(w.km).replace('.', ',') + ' km' : w.type === 'min' ? w.min + ' minuti' : w.type === 'runMin' ? 'Almeno ' + w.min + ' minuti di corsa' : WISH_TEXT[w.type] || 'Modifica';
   function timeline(session) {
     return '<div class="cxBar" aria-hidden="true">' + session.steps.map(s => '<i class="' + s.type + '" style="flex:' + s.sec + '" title="' + esc(s.label) + ' ' + fmtTime(s.sec) + '"></i>').join('') + '</div><div class="cxLegend"><span class="run">Corsa</span><span class="walk">Camminata</span><span class="fast">Veloce</span><span class="warm">Riscaldamento e defaticamento</span></div>';
@@ -226,7 +226,7 @@ const RunCoach = (() => {
         if (Object.keys(set).some(k => k !== 'refresh')) snapshot();
         // una durata chiesta sostituisce i «minuti a disposizione» salvati prima. Un limite di tempo invece non cancella
         // la richiesta: se è più corto la seduta si accorcia, se è più lungo non cambia niente.
-        const DUR = ['min', 'runMin', 'more', 'moreTime', 'moreKm', 'km', 'longerRuns'];
+        const DUR = ['min', 'runMin', 'more', 'moreTime', 'moreKm', 'km', 'longerRuns', 'part'];
         if (set.wish && DUR.includes(set.wish.type)) state.checkin.budget = 0;
         if ('budget' in set) state.checkin.budget = set.budget;
         // se oggi hai già scelto di aumentare comunque, la nuova richiesta di durata vale allo stesso modo
@@ -242,7 +242,9 @@ const RunCoach = (() => {
         if ('variant' in set) state.checkin.variant = (state.checkin.variant || 0) + set.variant;
         const prevWish = state.checkin.wish;
         // un blocco aggiunto si somma alla modifica già fatta (durata, ritmo…), non la sostituisce
+        // lo stesso vale per una parte cambiata (riscaldamento, defaticamento, corsa): si somma a tutto quello di prima
         if (set.wish?.type === 'insert' && prevWish) { const b = prevWish.type === 'insert' ? prevWish.base : prevWish; if (b) set.wish = { ...set.wish, base: b } }
+        if (set.wish?.type === 'part' && prevWish) set.wish = { ...set.wish, base: prevWish };
         if ('wish' in set) { if (set.wish) state.checkin.wish = set.wish; else delete state.checkin.wish }
         // una richiesta che oggi non posso applicare non deve cancellare quella di prima, che era applicata
         let kept = null, refused = null;

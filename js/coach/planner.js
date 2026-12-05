@@ -436,7 +436,7 @@ const CoachPlanner = (() => {
     return plan;
   }
   // ——— richieste dell'atleta (dalla chat): una modifica per oggi, applicata solo se è prudente ———
-  const WISH_LABEL = { insert: 'un blocco in più', more: 'correre di più', moreKm: 'fare più km', moreTime: 'correre più minuti', less: 'una seduta più corta', harder: 'una seduta più intensa', easier: 'una seduta più facile', lessWalk: 'camminare meno', moreWalk: 'più recupero camminando', longerRuns: 'frazioni di corsa più lunghe', fewerReps: 'meno ripetizioni', km: 'una distanza precisa', min: 'una durata precisa', runMin: 'più minuti di corsa' };
+  const WISH_LABEL = { insert: 'un blocco in più', part: 'una parte della seduta', more: 'correre di più', moreKm: 'fare più km', moreTime: 'correre più minuti', less: 'una seduta più corta', harder: 'una seduta più intensa', easier: 'una seduta più facile', lessWalk: 'camminare meno', moreWalk: 'più recupero camminando', longerRuns: 'frazioni di corsa più lunghe', fewerReps: 'meno ripetizioni', km: 'una distanza precisa', min: 'una durata precisa', runMin: 'più minuti di corsa' };
   const UP = ['more', 'moreKm', 'moreTime', 'harder', 'lessWalk', 'longerRuns'];
   function shapeOf(session) {
     const st = session.steps, warm = st[0]?.type === 'warm' ? st[0].sec : 0, cool = st.at(-1)?.type === 'cool' ? st.at(-1).sec : 0;
@@ -506,6 +506,50 @@ const CoachPlanner = (() => {
     if (no && fast) plan.wishResult.caution = shortWhy(no);
     return plan;
   }
+  // cambia una parte sola della seduta (riscaldamento, defaticamento o la corsa) e lascia il resto com'è.
+  // w.parts: [{ part: 'warm'|'cool'|'run', min } oppure { part, delta }] in minuti
+  const PART_NAME = { warm: 'riscaldamento', cool: 'defaticamento', run: 'corsa' };
+  function partEdit(plan, ctx, w, result, tm) {
+    const steps = plan.session.steps.map(s => ({ ...s })), isRun = s => s.type === 'run' || s.type === 'fast';
+    const oldTotal = plan.session.total, oldRun = plan.session.run, said = [];
+    let limited = false, no = null, caution = '';
+    for (const q of w.parts || []) {
+      if (q.part === 'run') {
+        const runs = steps.filter(isRun); if (!runs.length) { said.push('in questa seduta non c’è corsa da cambiare'); continue }
+        const now = runs.reduce((a, s) => a + s.sec, 0), want = Math.max(60, Math.round(q.min != null ? q.min * 60 : now + q.delta * 60));
+        let use = want;
+        if (want > now) {
+          const small = smallUp({ type: 'runMin', min: want / 60 }, plan.session);
+          no = w.force || small ? null : upBlocked(plan, ctx);
+          if (!w.force && small) caution = shortWhy(upBlocked(plan, ctx));
+          if (no) { use = Math.min(want, step(Math.max(now * 1.2, now + 120))); limited = use < want }
+          if (ctx.checkin.feeling === 'pain') { use = now; limited = false; said.push('con un dolore oggi la corsa non la allungo'); continue }
+        }
+        const f = use / now; runs.forEach(s => { s.sec = Math.max(60, Math.round(s.sec * f / 30) * 30) });
+        const got = steps.filter(isRun).reduce((a, s) => a + s.sec, 0);
+        said.push('corsa da ' + words(now) + ' a ' + words(got) + (runs.length > 1 ? ' (tutti i blocchi di corsa in proporzione)' : '') + (limited ? ': oltre non vado, perché ' + shortWhy(no) : ''));
+        continue;
+      }
+      let s = steps.find(x => x.type === q.part);
+      const now = s ? s.sec : 0, want = clamp(Math.round(q.min != null ? q.min * 60 : now + q.delta * 60), 0, 1800);
+      if (want === now) { said.push(PART_NAME[q.part] + ' già di ' + words(now)); continue }
+      if (!want) { if (s) steps.splice(steps.indexOf(s), 1); said.push(PART_NAME[q.part] + ' tolto' + (q.part === 'warm' ? ' (sconsigliato: parti almeno con qualche minuto di camminata)' : '')); continue }
+      if (!s) {
+        const pace = tm ? 600 : WALK_PACE;
+        s = { type: q.part, sec: want, pace, km: want / pace, label: (q.part === 'warm' ? 'Riscaldamento ' : 'Defaticamento ') + paceText(pace), note: (tm ? 'Imposta ' + speedText(pace) + ' (' + paceText(pace) + '). ' : '') + (q.part === 'warm' ? 'Camminata svelta.' : 'Camminata, lascia scendere il respiro.') };
+        if (q.part === 'warm') steps.unshift(s); else steps.push(s);
+      } else s.sec = want;
+      said.push(PART_NAME[q.part] + ' da ' + words(now) + ' a ' + words(want) + (q.part === 'warm' && want < 180 ? ' (meno di 3 minuti è poco: parti piano i primi minuti di corsa)' : ''));
+    }
+    if (tm) tmRebuild(plan, steps);
+    else { const easy = plan.next?.runPace || ctx.p.easyPace || 450; steps.forEach(s => { s.sec = Math.round(s.sec); s.km = s.pace ? s.sec / s.pace : s.km }); plan.session = { ...finish(steps, easy), steps } }
+    const total = plan.session.total;
+    let text = said.join('; ') + '. Il resto resta com’era' + (total !== oldTotal ? ': la seduta passa da ' + Math.round(oldTotal / 60) + ' a ' + Math.round(total / 60) + ' minuti.' : '.');
+    result(true, text);
+    if (limited) plan.wishResult.canForce = true;
+    if (caution) plan.wishResult.caution = caution;
+    return plan;
+  }
   function applyWish(plan, ctx) {
     const w = ctx.checkin.wish;
     if (!w || !w.type) return plan;
@@ -513,7 +557,11 @@ const CoachPlanner = (() => {
     const result = (applied, text) => { plan.wishResult = { applied, text, label }; plan.notes = [...(plan.notes || []), (applied ? 'Su tua richiesta: ' : 'Hai chiesto ' + label + ': ') + text]; return plan };
     if (w.type === 'custom') return ctx.checkin.feeling === 'pain' ? result(false, 'con un dolore oggi non corro, nemmeno una seduta su misura. Quando passa, riscrivimela e la imposto.') : customSession(plan, ctx, w.blocks, result);
     if (!plan.session || plan.kind === 'rest') return result(false, 'oggi la proposta è il riposo, quindi non la modifico. Ne riparliamo alla prossima uscita.');
-    if (w.type === 'insert') { if (w.base) plan = applyWish(plan, { ...ctx, checkin: { ...ctx.checkin, wish: w.base } }); return insertBlock(plan, ctx, w, result, false) }
+    if (w.type === 'insert' || w.type === 'part') {
+      if (w.base) plan = applyWish(plan, { ...ctx, checkin: { ...ctx.checkin, wish: w.base } });
+      if (!plan.session || plan.kind === 'rest') return result(false, 'oggi la proposta è il riposo, quindi non la modifico.');
+      return w.type === 'insert' ? insertBlock(plan, ctx, w, result, false) : partEdit(plan, ctx, w, result, false);
+    }
     const session = plan.session, sh = shapeOf(session), runPace = plan.next?.runPace || p.ref?.runPace || p.easyPace || 420;
     const oldRun = session.run, oldKm = session.km, oldTitle = plan.title;
     const asksUp = UP.includes(w.type) || (w.type === 'km' && w.km > oldKm + .05) || (w.type === 'min' && w.min * 60 > session.total + 30) || (w.type === 'runMin' && w.min * 60 > session.run + 30);
@@ -807,7 +855,7 @@ const CoachPlanner = (() => {
     const w = ctx.checkin.wish;
     if (!w || !w.type || w.type === 'custom') return plan;
     // un blocco aggiunto si somma alla modifica di prima (es. durata di 60 minuti + 5′ veloci)
-    if (w.type === 'insert' && w.base) plan = treadmillWish(plan, { ...ctx, checkin: { ...ctx.checkin, wish: w.base } });
+    if ((w.type === 'insert' || w.type === 'part') && w.base) plan = treadmillWish(plan, { ...ctx, checkin: { ...ctx.checkin, wish: w.base } });
     const label = WISH_LABEL[w.type] || 'una modifica';
     const old = plan.session, steps = old.steps.map(s => ({ ...s }));
     const runs = steps.filter(s => s.type === 'run' || s.type === 'fast'), mids = steps.filter((s, i) => s.type === 'walk' && i > 0 && i < steps.length - 1);
@@ -828,6 +876,7 @@ const CoachPlanner = (() => {
     const runNow = () => sum(runs.map(s => s.sec)), totalNow = () => sum(steps.map(s => s.sec));
     let text;
     if (w.type === 'insert') return insertBlock(plan, ctx, w, result, true);
+    if (w.type === 'part') return partEdit(plan, ctx, w, result, true);
     switch (w.type) {
       case 'min': case 'runMin': {
         // durata o minuti di corsa: tutti i blocchi si allungano (o accorciano) dello stesso fattore, così la seduta resta proporzionata
