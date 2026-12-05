@@ -238,7 +238,16 @@ const RunCoach = (() => {
         if ('goal' in set) state.goal = set.goal;
         if ('unit' in set) state.unit = set.unit;
         if ('treadmillRef' in set) state.treadmillRef = set.treadmillRef;
-        if ('incline' in set) { if (set.incline == null) delete state.checkin.incline; else state.checkin.incline = set.incline }
+        if ('incline' in set) {
+          if (set.incline == null) delete state.checkin.incline;
+          else {
+            // { warm: 5, cool: 5 } si somma alle pendenze chieste prima; null riporta quella parte al consiglio del coach
+            const old = state.checkin.incline, prev = Number.isFinite(old) ? { run: old, fast: old } : old && typeof old === 'object' ? old : {};
+            const next = { ...prev, ...(Number.isFinite(set.incline) ? { run: set.incline, fast: set.incline } : set.incline) };
+            Object.keys(next).forEach(k => { if (next[k] == null) delete next[k] });
+            if (Object.keys(next).length) state.checkin.incline = next; else delete state.checkin.incline;
+          }
+        }
         if ('variant' in set) state.checkin.variant = (state.checkin.variant || 0) + set.variant;
         const prevWish = state.checkin.wish;
         // un blocco aggiunto si somma alla modifica già fatta (durata, ritmo…), non la sostituisce

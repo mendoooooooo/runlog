@@ -186,6 +186,8 @@ const CoachChat = (() => {
     { const fb = fastBlockOf(t); if (fb) return insert(t, fb) }
     // pendenza del tapis roulant: «che pendenza metto?», «metti la pendenza al 2%», «togli la pendenza»
     if (/pendenz|inclinaz/.test(t)) { const a = incline(t, ctx); if (a) return a }
+    // «no, non nella corsa: in riscaldamento e defaticamento» subito dopo aver chiesto una pendenza
+    if (ctx?.plan?.incline?.ask && Object.keys(ctx.plan.incline.ask).length && /\bnon (nel|nella|nelle|sul|sulla|in|per)( |l )?(\w+ )?(cors|riscald|defatic|raffredd|cammin|veloc|sprint)/.test(t) && !/\d/.test(t)) { const a = incline(t, ctx, true); if (a) return a }
     // «abbassa il riscaldamento a 6 minuti»: cambia solo quella parte, non tutta la seduta
     { const parts = partsOf(t); if (parts) return partSet(parts) }
     // obiettivo, terreno e "oggi salto" cambiano il check-in
@@ -263,18 +265,32 @@ const CoachChat = (() => {
     const names = { warm: 'il riscaldamento', cool: 'il defaticamento', run: 'la corsa' };
     return { text: 'Va bene, cambio solo ' + parts.map(q => names[q.part]).join(' e ') + ', il resto della seduta resta com’è.', set: { wish: { type: 'part', parts } } };
   }
-  function incline(t, ctx) {
-    const plan = ctx?.plan, cur = plan?.incline;
-    if (/\b(togli\w*|senza|zero|niente|nessuna)\b/.test(t) && !/\d/.test(t)) return { text: 'Va bene, corsa senza pendenza (0%).', set: { incline: 0 } };
+  const INCLINE_PARTS = [['warm', /riscald/, 'nel riscaldamento'], ['cool', /defatic|raffredd/, 'nel defaticamento'], ['walk', /cammin|recuper/, 'nelle camminate'], ['fast', /veloc|sprint|scatt/, 'nei tratti veloci'], ['run', /\bcors[ao]\b|\bcorrere\b|corsett/, 'nella corsa']];
+  const pctIt = v => v.toLocaleString('it-IT') + '%';
+  function incline(t, ctx, fix) {
+    const cur = ctx?.plan?.incline;
+    // le parti nominate; con «non nella corsa» la corsa è esclusa (torna al consiglio del coach)
+    const not = INCLINE_PARTS.filter(([, re]) => new RegExp('\\bnon (nel|nella|nelle|sul|sulla|in|per)( |l )?(\\w+ )?(' + re.source + ')').test(t)).map(([k]) => k);
+    const named = INCLINE_PARTS.filter(([k, re]) => re.test(t) && !not.includes(k)).map(([k]) => k);
+    const where = keys => keys.map(k => INCLINE_PARTS.find(([x]) => x === k)[2]).join(' e ');
+    const setFor = (keys, v) => { const o = {}; keys.forEach(k => { o[k] = v; if (k === 'run' && !keys.includes('fast')) o.fast = v }); not.forEach(k => { if (!(k in o)) { o[k] = null; if (k === 'run') o.fast = null } }); return o };
     const n = t.match(/(-?\d{1,2}(?:[.,]\d)?)\s*(%|per ?cento)?/);
-    if (n && /\b(metti\w*|imposta\w*|vorrei|voglio|mettere|usa|al|a|con|preferisco)\b/.test(t)) {
-      const v = Math.round(+n[1].replace(',', '.') * 10) / 10;
-      if (!(v >= -5 && v <= 15)) return { text: 'Una pendenza così non te la imposto: per correre resta tra 0% e 15%. Dimmi un valore in quell’intervallo.' };
-      return { text: 'Va bene, nella corsa metto la pendenza al ' + v.toLocaleString('it-IT') + '%.' + (v > 3 ? ' Sopra il 3% la fatica sale parecchio: se il respiro si fa corto, abbassa la velocità invece di fermarti.' : ''), set: { incline: v } };
+    // correzione senza numero: sposto il valore chiesto prima sulle parti giuste
+    if (!n && (fix || not.length) && named.length) {
+      const ask = cur?.ask || {}, v = [ask.run, ask.warm, ask.cool, ask.walk, ask.fast].find(Number.isFinite);
+      if (v != null) return { text: 'Scusa, avevo capito male: metto la pendenza al ' + pctIt(v) + ' ' + where(named) + (not.length ? ', e ' + where(not) + ' torna come te la consigliavo io' : '') + '.', set: { incline: setFor(named, v) } };
     }
-    if (/\b(piu|aumenta\w*|alza\w*)\b/.test(t) && cur) { const v = Math.min(15, cur.run + 1); return { text: 'Va bene, alzo la pendenza della corsa a ' + v.toLocaleString('it-IT') + '%.', set: { incline: v } } }
-    if (/\b(meno|diminuisc\w*|abbass\w*|riduc\w*)\b/.test(t) && cur) { const v = Math.max(0, cur.run - 1); return { text: 'Va bene, abbasso la pendenza della corsa a ' + v.toLocaleString('it-IT') + '%.', set: { incline: v } } }
-    if (cur) return { text: cur.text + ' Se vuoi un valore diverso, scrivimi per esempio «metti la pendenza al 2%».' };
+    if (/\b(togli\w*|senza|zero|niente|nessuna)\b/.test(t) && !/\d/.test(t)) { const keys = named.length ? named : ['run']; return { text: 'Va bene, ' + where(keys) + ' niente pendenza (0%).', set: { incline: setFor(keys, 0) } } }
+    if (n && /\b(metti\w*|imposta\w*|vorrei|voglio|mettere|usa|al|a|con|preferisco|aumenta\w*|alza\w*|abbassa\w*|porta\w*)\b/.test(t)) {
+      const v = Math.round(+n[1].replace(',', '.') * 10) / 10, keys = named.length ? named : ['run'];
+      if (!(v >= -5 && v <= 15)) return { text: 'Una pendenza così non te la imposto: resta tra 0% e 15%. Dimmi un valore in quell’intervallo.' };
+      const walking = keys.some(k => ['warm', 'cool', 'walk'].includes(k));
+      return { text: 'Va bene, metto la pendenza al ' + pctIt(v) + ' ' + where(keys) + '.' + (v > 3 && keys.includes('run') ? ' Sopra il 3% la fatica sale parecchio: se il respiro si fa corto, abbassa la velocità invece di fermarti.' : v >= 5 && walking ? ' Camminare in pendenza consuma molto più che in piano: va benissimo, ma il defaticamento deve restare tranquillo.' : ''), set: { incline: setFor(keys, v) } };
+    }
+    const base = k => cur ? cur[k] : (k === 'cool' ? 0 : 1);
+    if (/\b(piu|aumenta\w*|alza\w*)\b/.test(t) && cur) { const keys = named.length ? named : ['run']; const v = Math.min(15, base(keys[0]) + 1); return { text: 'Va bene, alzo la pendenza ' + where(keys) + ' a ' + pctIt(v) + '.', set: { incline: setFor(keys, v) } } }
+    if (/\b(meno|diminuisc\w*|abbass\w*|riduc\w*)\b/.test(t) && cur) { const keys = named.length ? named : ['run']; const v = Math.max(0, base(keys[0]) - 1); return { text: 'Va bene, abbasso la pendenza ' + where(keys) + ' a ' + pctIt(v) + '.', set: { incline: setFor(keys, v) } } }
+    if (cur) return { text: cur.text + ' Se vuoi un valore diverso, scrivimi per esempio «metti la pendenza al 2%» o «pendenza al 3% nel riscaldamento».' };
     return { text: 'Sul tapis roulant metti 1% di pendenza nella corsa: compensa l’assenza di vento. 1% anche nel riscaldamento e nelle camminate, 0% nel defaticamento. Se oggi corri in palestra, scegli «Tapis roulant» come terreno e te la indico blocco per blocco.' };
   }
   function reset() { return { text: 'Fatto: ho tolto le richieste di oggi (anche il limite di tempo) e torno alla proposta che avevo calcolato io.', set: { wish: null, budget: 0, incline: null } } }

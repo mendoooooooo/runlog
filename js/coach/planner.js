@@ -793,29 +793,33 @@ const CoachPlanner = (() => {
   // pendenza consigliata per ogni blocco sul tapis roulant. Di base 1% nella corsa (compensa l'assenza di vento);
   // se nelle tue corse in palestra hai segnato la pendenza, parto dalla tua; se me ne chiedi una, uso quella.
   const pctText = n => n.toLocaleString('it-IT') + '%';
+  // pendenza chiesta: un numero (vale per la corsa) oppure per parte { warm, run, fast, walk, cool }
+  const inclineAsk = v => Number.isFinite(v) ? { run: v, fast: v } : v && typeof v === 'object' ? v : {};
   function tmIncline(plan, ctx) {
     const steps = plan.session?.steps; if (!steps?.length) return plan;
     const mine = (ctx.settings.treadmillRef?.blocks || []).filter(b => b.kind !== 'walk' && Number.isFinite(b.incline)).map(b => b.incline).sort((a, b) => a - b);
     const usual = mine.length ? mine[Math.floor(mine.length / 2)] : null;
     const easyDay = ['recovery', 'restart', 'comeback'].includes(plan.kind) || ctx.rd.score < 55 || ['tired', 'sore'].includes(ctx.checkin.feeling);
-    const asked = Number.isFinite(ctx.checkin.incline) ? ctx.checkin.incline : null;
-    const run = asked ?? (usual != null ? clamp(usual, 0, easyDay ? 1.5 : 3) : 1);
-    const pct = { warm: 1, walk: 1, cool: 0, run, fast: asked ?? Math.min(run, 1) };
+    const ask = inclineAsk(ctx.checkin.incline), num = k => Number.isFinite(ask[k]) ? ask[k] : null;
+    const run = num('run') ?? (usual != null ? clamp(usual, 0, easyDay ? 1.5 : 3) : 1);
+    const pct = { warm: num('warm') ?? 1, walk: num('walk') ?? 1, cool: num('cool') ?? 0, run, fast: num('fast') ?? (num('run') ?? Math.min(run, 1)) };
     for (const s of steps) {
       s.incline = pct[s.type] ?? 1;
-      const note = (s.note || '').replace(/,\s*pendenza \d+(?:[.,]\d)?%/i, '').replace(/\s*Pendenza \d+(?:[.,]\d)?%\.?/i, '').trim();
+      const note = (s.note || '').replace(/,\s*pendenza -?\d+(?:[.,]\d)?%/i, '').replace(/\s*Pendenza -?\d+(?:[.,]\d)?%\.?/i, '').trim();
       s.note = /^Imposta [^.]*?\)\./.test(note) ? note.replace(/^(Imposta [^.]*?\))\./, '$1, pendenza ' + pctText(s.incline) + '.')
         : /^Imposta/.test(note) ? note + ' · pendenza ' + pctText(s.incline) : 'Pendenza ' + pctText(s.incline) + '. ' + note;
     }
-    const has = t => steps.some(s => s.type === t);
-    const why = asked != null ? 'come mi hai chiesto'
+    const has = t => steps.some(s => s.type === t), mineTag = k => num(k) != null ? ' (come mi hai chiesto)' : '';
+    const why = num('run') != null ? 'come mi hai chiesto'
       : usual != null ? (run < usual ? 'un po’ meno del tuo solito ' + pctText(usual) + ', perché oggi conta recuperare' : 'come fai di solito in palestra')
       : 'compensa l’assenza di vento e rende la corsa simile a quella all’aperto';
     const parts = ['Pendenza: ' + pctText(run) + ' nella corsa (' + why + ')'];
-    if (has('fast') && pct.fast !== run) parts.push(pctText(pct.fast) + ' nei tratti veloci, dove la velocità basta già');
-    parts.push(pctText(1) + ' nel riscaldamento' + (has('walk') ? ' e nelle camminate' : ''), pctText(0) + ' nel defaticamento');
+    if (has('fast') && pct.fast !== run) parts.push(pctText(pct.fast) + ' nei tratti veloci' + (num('fast') != null ? mineTag('fast') : ', dove la velocità basta già'));
+    if (has('walk') && pct.walk !== pct.warm) parts.push(pctText(pct.walk) + ' nelle camminate' + mineTag('walk'));
+    parts.push(pctText(pct.warm) + ' nel riscaldamento' + (has('walk') && pct.walk === pct.warm ? ' e nelle camminate' : '') + mineTag('warm'), pctText(pct.cool) + ' nel defaticamento' + mineTag('cool'));
+    if ([pct.warm, pct.walk, pct.cool].some(v => v > 6)) parts.push('camminare in salita così ripida affatica parecchio: se serve, scendi di velocità');
     plan.notes = [...(plan.notes || []).map(n => n.replace(/ ?Pendenza all’1%(: compensa l’assenza di vento)?\./g, '').replace('tieni la pendenza all’1% e ', '')), parts.join(', ') + '.'];
-    plan.incline = { run, fast: pct.fast, usual, asked, text: parts.join(', ') + '.' };
+    plan.incline = { ...pct, usual, asked: num('run'), ask, text: parts.join(', ') + '.' };
     return plan;
   }
   // tapis roulant: la seduta a blocchi viene costruita dopo, quindi richieste e minuti a disposizione
