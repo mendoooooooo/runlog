@@ -28,6 +28,32 @@ function activityRow(r){return '<button class="arow" onclick="if(modal.open)moda
 function dialogBox(title,html){modal.innerHTML='<div class="dlghead"><h2>'+esc(title)+'</h2><button class="close" aria-label="Chiudi" onclick="modal.close()">×</button></div>'+html;if(!modal.open)modal.showModal()}
 function openList(title,items){dialogBox(title,recent(items).map(activityRow).join('')||'<p>Ancora nessuna attività.</p>')}
 modal.addEventListener('click',e=>{if(e.target===modal){let r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close()}});
+// Calorie stimate (equazioni ACSM, costo netto): corsa 1 kcal per kg per km in piano + 4,5 per ogni unità di pendenza,
+// camminata 0,5 + 9 × pendenza (in salita il cammino pesa molto di più). In discesa il costo scende, con un minimo.
+// La pendenza viene dagli intertempi (pendenza del tapis roulant o dislivello del km) oppure dalle fasi dell'allenamento.
+function runCalories(run){
+ const weight=Number(run.weight);if(!(weight>0)||!(run.km>0))return null;
+ const clampG=g=>Math.max(-.3,Math.min(.3,g)), runCost=g=>g>=0?1+4.5*g:Math.max(.6,1+4*g), walkCost=g=>g>=0?.5+9*g:Math.max(.35,.5+2*g);
+ const blocks=run.blocks||[], avgPace=run.moving/run.km;
+ const blockKm=b=>b.unit==='m'?b.value/1000:b.value*60/(b.pace||(b.type==='walk'?720:avgPace));
+ const walkedKm=Math.min(run.km,blocks.filter(b=>b.type==='walk').reduce((s,b)=>s+b.reps*(b.unit==='m'?b.value/1000:b.value*5/60),0));
+ const flat=run.km-walkedKm/2;let cost=flat,source='';
+ const splits=(run.splits||[]).filter(s=>s.km>0&&(Number.isFinite(s.incline)||Number.isFinite(s.elev)));
+ if(splits.length){
+  // ogni intertempo con la sua pendenza; la parte camminata si distribuisce in proporzione
+  const w=walkedKm/run.km, mixed=g=>(1-w)*runCost(g)+w*walkCost(g);
+  const known=splits.reduce((s,x)=>s+x.km,0);
+  cost=splits.reduce((s,x)=>s+x.km*mixed(clampG(Number.isFinite(x.incline)?x.incline/100:x.elev/(x.km*1000))),0)+Math.max(0,run.km-known)*mixed(0);
+  source='splits';
+ }else if(blocks.some(b=>Number.isFinite(b.incline)&&b.incline!==0)){
+  // fasi dell'allenamento con la pendenza; il resto della distanza conta come corsa in piano
+  let km=0;cost=0;
+  for(const b of blocks){if(b.type==='rest')continue;const d=b.reps*blockKm(b),g=clampG((b.incline||0)/100);km+=d;cost+=d*(b.type==='walk'?walkCost(g):runCost(g))}
+  if(km>run.km){cost*=run.km/km;km=run.km}
+  cost+=(run.km-km)*runCost(0);source='blocks';
+ }
+ return {kcal:Math.round(weight*cost),flat:Math.round(weight*flat),source};
+}
 function validRun(r){
  const pos=n=>Number.isFinite(n)&&n>0, arr=(v,f)=>Array.isArray(v)&&v.every(f), inc=n=>n==null||(Number.isFinite(n)&&n>=-5&&n<=30);
  return r&&typeof r.id==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(r.id)&&typeof r.title==='string'&&r.title.trim()&&typeof r.caption==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)&&dayKey(new Date(r.date+'T12:00:00'))===r.date&&pos(r.km)&&pos(r.moving)&&pos(r.elapsed)&&r.elapsed>=r.moving&&pos(r.weight)&&(r.outingType===undefined||['solo','group'].includes(r.outingType))&&(r.place===undefined||['outdoor','treadmill'].includes(r.place))&&['easy','medium','hard'].includes(r.effort)&&(!r.samples||arr(r.samples,s=>s&&Number.isFinite(s.km)&&s.km>=0&&Number.isFinite(s.seconds)&&s.seconds>=0&&Number.isInteger(s.part)&&s.part>=0))&&(!r.routeBreaks||arr(r.routeBreaks,i=>Number.isInteger(i)&&i>=0&&i<r.points.length))&&(!r.pauses||arr(r.pauses,p=>p&&Number.isFinite(p.seconds)&&p.seconds>=0&&Number.isFinite(p.km)&&p.km>=0))&&(!r.actualPhases||(Array.isArray(r.actualPhases)&&r.actualPhases.length>0&&r.actualPhases.every((p,i)=>p&&typeof p.name==='string'&&p.name.trim()&&Number.isInteger(p.start)&&p.start<r.moving&&(i?p.start>r.actualPhases[i-1].start:p.start===0))))&&arr(r.points,p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=85.1&&Math.abs(p[1])<=180)&&arr(r.splits,s=>s&&pos(s.km)&&(s.seconds===null||pos(s.seconds))&&(s.elev==null||Number.isFinite(s.elev))&&inc(s.incline))&&arr(r.bests,b=>b&&pos(b.km)&&pos(b.seconds))&&arr(r.blocks,b=>b&&['run','walk','fast','rest'].includes(b.type)&&['m','min'].includes(b.unit)&&pos(b.value)&&Number.isInteger(b.reps)&&b.reps>0&&(b.pace==null||pos(b.pace))&&inc(b.incline))
