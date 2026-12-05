@@ -435,7 +435,7 @@ const CoachPlanner = (() => {
     return plan;
   }
   // ——— richieste dell'atleta (dalla chat): una modifica per oggi, applicata solo se è prudente ———
-  const WISH_LABEL = { more: 'correre di più', moreKm: 'fare più km', moreTime: 'correre più minuti', less: 'una seduta più corta', harder: 'una seduta più intensa', easier: 'una seduta più facile', lessWalk: 'camminare meno', moreWalk: 'più recupero camminando', longerRuns: 'frazioni di corsa più lunghe', fewerReps: 'meno ripetizioni', km: 'una distanza precisa', min: 'una durata precisa', runMin: 'più minuti di corsa' };
+  const WISH_LABEL = { insert: 'un blocco in più', more: 'correre di più', moreKm: 'fare più km', moreTime: 'correre più minuti', less: 'una seduta più corta', harder: 'una seduta più intensa', easier: 'una seduta più facile', lessWalk: 'camminare meno', moreWalk: 'più recupero camminando', longerRuns: 'frazioni di corsa più lunghe', fewerReps: 'meno ripetizioni', km: 'una distanza precisa', min: 'una durata precisa', runMin: 'più minuti di corsa' };
   const UP = ['more', 'moreKm', 'moreTime', 'harder', 'lessWalk', 'longerRuns'];
   function shapeOf(session) {
     const st = session.steps, warm = st[0]?.type === 'warm' ? st[0].sec : 0, cool = st.at(-1)?.type === 'cool' ? st.at(-1).sec : 0;
@@ -464,6 +464,47 @@ const CoachPlanner = (() => {
     if (p.consecutive >= 2 && p.daysSince <= 1) return 'hai corso ' + p.consecutive + ' giorni di fila: oggi aumentare non è prudente.';
     return null;
   }
+  // un blocco in più dentro la seduta di adesso (es. 5′ a 12 km/h in mezzo alla corsa); con «take» il tempo
+  // si toglie da riscaldamento e defaticamento, così la durata totale non cambia
+  function insertBlock(plan, ctx, w, result, tm) {
+    if (ctx.checkin.feeling === 'pain') return result(false, 'con un dolore oggi non aggiungo niente.');
+    const steps = plan.session.steps.map(s => ({ ...s })), b = w.block;
+    const isRun = s => s.type === 'run' || s.type === 'fast', runs = steps.filter(isRun);
+    // il ritmo facile di riferimento: sul tapis roulant quello della tua corsetta in palestra
+    const easy = (tm && Math.max(0, ...runs.filter(s => s.type === 'run').map(s => s.pace || 0))) || ctx.p.easyPace || ctx.p.ref?.runPace || 450;
+    if (!runs.length) return result(false, 'in questa seduta non c’è corsa in cui inserirlo.');
+    const fast = b.pace < easy * .95;
+    const nb = { type: fast ? 'fast' : 'run', sec: b.sec, pace: b.pace, km: b.sec / b.pace, label: (fast ? 'Veloce ' : 'Corsa ') + paceText(b.pace), note: (tm ? 'Imposta ' : 'Ritmo ') + speedText(b.pace) + ' (' + paceText(b.pace) + '). ' + (fast ? 'Il blocco che hai chiesto: sostenuto ma in controllo.' : 'Il blocco che hai chiesto.') };
+    let i;
+    if (w.where === 'start') i = steps.indexOf(runs[0]);
+    else if (w.where === 'end') i = steps.indexOf(runs.at(-1)) + 1;
+    else if (runs.length === 1 && runs[0].sec >= 240) {
+      // una corsa sola: la divido in due e metto il blocco in mezzo
+      const r = runs[0], half = Math.round(r.sec / 2 / 30) * 30, k = steps.indexOf(r);
+      steps.splice(k, 1, { ...r, sec: half }, { ...r, sec: r.sec - half, note: r.note.replace(/[^.]*\.?$/, '') + 'Torna al ritmo di prima.' });
+      i = k + 1;
+    } else i = steps.indexOf(runs[Math.floor((runs.length - 1) / 2)]) + 1;
+    steps.splice(i, 0, nb);
+    let took = 0;
+    if (w.take) {
+      // tolgo il tempo da riscaldamento e defaticamento, lasciandone almeno 3′ e 2′
+      let need = b.sec;
+      for (const [type, min] of [['cool', 120], ['warm', 180]]) {
+        const s = steps.find(x => x.type === type); if (!s || need <= 0) continue;
+        const cut = Math.min(need * (type === 'cool' ? .5 : 1), s.sec - min); if (cut > 0) { s.sec -= Math.round(cut); need -= Math.round(cut); took += Math.round(cut) }
+      }
+      const s = steps.find(x => x.type === 'cool'); if (need > 0 && s && s.sec - need >= 120) { s.sec -= need; took += need; need = 0 }
+    }
+    const oldTotal = plan.session.total;
+    if (tm) tmRebuild(plan, steps);
+    else { steps.forEach(s => { s.sec = Math.round(s.sec); s.km = s.pace ? s.sec / s.pace : s.km }); plan.session = { ...finish(steps, plan.next?.runPace || easy), steps }; plan.title += ' + ' + words(b.sec) + ' a ' + paceText(b.pace) }
+    const total = plan.session.total, no = upBlocked(plan, ctx);
+    const text = 'aggiungo ' + words(b.sec) + ' a ' + paceText(b.pace) + ' (' + speedText(b.pace) + ') ' + { start: 'all’inizio della corsa', end: 'alla fine della corsa', middle: 'in mezzo alla corsa' }[w.where || 'middle'] + '. ' + (w.take ? (took >= b.sec - 30 ? 'Il tempo l’ho tolto da riscaldamento e defaticamento: la durata resta di ' + Math.round(total / 60) + ' minuti.' : 'Ho tolto ' + words(took) + ' da riscaldamento e defaticamento (di più non si può: servono almeno 3′ e 2′), quindi la seduta passa da ' + Math.round(oldTotal / 60) + ' a ' + Math.round(total / 60) + ' minuti.') : 'La seduta passa da ' + Math.round(oldTotal / 60) + ' a ' + Math.round(total / 60) + ' minuti.') + (fast && b.pace < easy * .85 ? ' È un ritmo impegnativo per te (il tuo facile è ' + paceText(easy) + '): se a metà è troppo, scendi di 0,5–1 km/h.' : '');
+    plan.custom = plan.custom || false;
+    result(true, text);
+    if (no && fast) plan.wishResult.caution = shortWhy(no);
+    return plan;
+  }
   function applyWish(plan, ctx) {
     const w = ctx.checkin.wish;
     if (!w || !w.type) return plan;
@@ -471,6 +512,7 @@ const CoachPlanner = (() => {
     const result = (applied, text) => { plan.wishResult = { applied, text, label }; plan.notes = [...(plan.notes || []), (applied ? 'Su tua richiesta: ' : 'Hai chiesto ' + label + ': ') + text]; return plan };
     if (w.type === 'custom') return ctx.checkin.feeling === 'pain' ? result(false, 'con un dolore oggi non corro, nemmeno una seduta su misura. Quando passa, riscrivimela e la imposto.') : customSession(plan, ctx, w.blocks, result);
     if (!plan.session || plan.kind === 'rest') return result(false, 'oggi la proposta è il riposo, quindi non la modifico. Ne riparliamo alla prossima uscita.');
+    if (w.type === 'insert') { if (w.base) plan = applyWish(plan, { ...ctx, checkin: { ...ctx.checkin, wish: w.base } }); return insertBlock(plan, ctx, w, result, false) }
     const session = plan.session, sh = shapeOf(session), runPace = plan.next?.runPace || p.ref?.runPace || p.easyPace || 420;
     const oldRun = session.run, oldKm = session.km, oldTitle = plan.title;
     const asksUp = UP.includes(w.type) || (w.type === 'km' && w.km > oldKm + .05) || (w.type === 'min' && w.min * 60 > session.total + 30) || (w.type === 'runMin' && w.min * 60 > session.run + 30);
@@ -706,23 +748,37 @@ const CoachPlanner = (() => {
   }
   const tmPace = (s, pace) => { s.pace = pace; s.label = s.label.replace(/\d+:\d\d\/km/, paceText(pace)); s.note = s.note.replace(/^Imposta [^)]*\)\. /, 'Imposta ' + speedText(pace) + ' (' + paceText(pace) + '). '); return s };
   const m30 = x => Math.max(60, Math.round(x / 30) * 30);
+  // allunga o accorcia ogni blocco dello stesso fattore: le proporzioni della seduta restano quelle
+  function tmScale(steps, f) {
+    const r30 = x => Math.round(x / 30) * 30;
+    steps.forEach(s => { s.sec = Math.max(s.type === 'warm' || s.type === 'cool' ? 120 : 60, r30(s.sec * f)) });
+    return steps;
+  }
+  // «riscaldamento 9′, corsa 10′, defaticamento 6′» per spiegare com'è fatta la seduta
+  function tmParts(steps) {
+    const m = sec => Math.round(sec / 60) + '′', tot = t => steps.filter(s => t.includes(s.type)).reduce((x, s) => x + s.sec, 0);
+    const walk = tot(['walk']);
+    return ['riscaldamento ' + m(tot(['warm'])), 'corsa ' + m(tot(['run', 'fast'])), ...(walk ? ['camminate ' + m(walk)] : []), 'defaticamento ' + m(tot(['cool']))].join(', ');
+  }
   // porta la durata totale verso «want» secondi: prima riscaldamento e defaticamento, poi i blocchi
-  function tmFit(steps, want, addRun, share = .5) {
+  function tmFit(steps, want, addRun, share = .5, minFactor = .5) {
     const warm = steps.find(s => s.type === 'warm'), cool = steps.find(s => s.type === 'cool');
     const runs = steps.filter(s => s.type === 'run' || s.type === 'fast'), total = () => sum(steps.map(s => s.sec));
     let diff = want - total();
     if (diff > 0) {
       if (addRun > 0) { const extra = Math.min(addRun, diff * share), run = sum(runs.map(s => s.sec)); runs.forEach(s => { s.sec = m30(s.sec * (1 + extra / run)) }); diff = want - total() }
-      if (diff > 0) { const a = Math.round(diff / 2 / 30) * 30; if (warm) warm.sec += a; if (cool) cool.sec += Math.max(0, diff - a) }
+      if (diff > 0) tmScale(steps, want / total());
     } else if (diff < 0) {
       for (const s of [cool, warm]) if (s && diff < 0) { const cut = Math.min(-diff, s.sec - (s === warm ? 180 : 120)); if (cut > 0) { s.sec -= cut; diff += cut } }
-      if (diff < 0) { const mid = steps.filter(s => s.type !== 'warm' && s.type !== 'cool'), sz = sum(mid.map(s => s.sec)), f = Math.max(.5, (sz + diff) / sz); mid.forEach(s => { s.sec = m30(s.sec * f) }) }
+      if (diff < 0) { const mid = steps.filter(s => s.type !== 'warm' && s.type !== 'cool'), sz = sum(mid.map(s => s.sec)), f = Math.max(minFactor, (sz + diff) / sz); mid.forEach(s => { s.sec = m30(s.sec * f) }) }
     }
     return steps;
   }
   function treadmillWish(plan, ctx) {
     const w = ctx.checkin.wish;
     if (!w || !w.type || w.type === 'custom') return plan;
+    // un blocco aggiunto si somma alla modifica di prima (es. durata di 60 minuti + 5′ veloci)
+    if (w.type === 'insert' && w.base) plan = treadmillWish(plan, { ...ctx, checkin: { ...ctx.checkin, wish: w.base } });
     const label = WISH_LABEL[w.type] || 'una modifica';
     const old = plan.session, steps = old.steps.map(s => ({ ...s }));
     const runs = steps.filter(s => s.type === 'run' || s.type === 'fast'), mids = steps.filter((s, i) => s.type === 'walk' && i > 0 && i < steps.length - 1);
@@ -742,25 +798,22 @@ const CoachPlanner = (() => {
     const because = no ? no.replace(/^oggi non aumento la corsa: /, '').split(/: |\. /)[0] : '';
     const runNow = () => sum(runs.map(s => s.sec)), totalNow = () => sum(steps.map(s => s.sec));
     let text;
+    if (w.type === 'insert') return insertBlock(plan, ctx, w, result, true);
     switch (w.type) {
-      case 'min': {
-        const want = w.min * 60;
-        if (Math.abs(want - old.total) < 60) return result(false, 'la seduta dura già circa ' + Math.round(old.total / 60) + ' minuti.');
-        // dopo «aumenta comunque» tutto il tempo in più diventa corsa
-        tmFit(steps, want, want > old.total ? (w.force ? want - old.total : capOk - oldRun) : 0, w.force ? 1 : .5);
-        const run = runNow(); limited = !!no && want > old.total;
-        text = 'ora dura circa ' + Math.round(totalNow() / 60) + ' minuti' + (want > old.total ? (run - oldRun >= want - old.total - 30 ? ': tutto il tempo in più è corsa (' + Math.round((run - oldRun) / 60) + ' minuti).' : run > oldRun ? ': ' + Math.round((run - oldRun) / 60) + ' minuti di corsa in più e il resto camminata svelta.' : ': il tempo in più è camminata svelta (riscaldamento e defaticamento più lunghi).') + (no ? ' Più corsa di così oggi no, perché ' + because + '.' : '') : ': ho accorciato riscaldamento e defaticamento' + (run < oldRun ? ' e i blocchi.' : '.'));
-        break;
-      }
-      case 'runMin': {
-        const want = w.min * 60;
-        if (want <= oldRun + 30) return result(false, 'la seduta ha già ' + Math.round(oldRun / 60) + ' minuti di corsa.');
-        if (capOk > oldRun) setRun(Math.min(want, capOk));
-        const run = runNow();
-        if (run < want - 30 && totalNow() < want) tmFit(steps, want, 0);
-        limited = run < want - 30;
-        text = run >= want - 30 ? 'blocchi di corsa più lunghi: ' + Math.round(run / 60) + ' minuti di corsa in tutto.'
-          : (run > oldRun ? 'corri ' + Math.round(run / 60) + ' minuti (' + Math.round((run - oldRun) / 60) + ' in più)' : 'la corsa resta di ' + Math.round(run / 60) + ' minuti') + ' e la seduta dura ' + Math.round(totalNow() / 60) + ' minuti in tutto: il resto è camminata svelta. ' + (no ? 'Più corsa di così oggi no, perché ' + because + '.' : 'Di più in un colpo solo non è prudente.') + ' Se va bene, alla prossima aumento ancora.';
+      case 'min': case 'runMin': {
+        // durata o minuti di corsa: tutti i blocchi si allungano (o accorciano) dello stesso fattore, così la seduta resta proporzionata
+        const want = w.min * 60, base = w.type === 'min' ? old.total : oldRun;
+        if (w.type === 'min' && Math.abs(want - base) < 60) return result(false, 'la seduta dura già circa ' + Math.round(base / 60) + ' minuti.');
+        if (w.type === 'runMin' && want <= base + 30) return result(false, 'la seduta ha già ' + Math.round(base / 60) + ' minuti di corsa.');
+        const f = want / base;
+        // quanto può crescere la corsa oggi: senza limiti se è un aumento piccolo o se hai detto «aumenta comunque»
+        const fMax = f <= 1 || w.force || smallUp(w, old) ? f : Math.max(1, capOk / oldRun);
+        const fUse = Math.min(f, fMax);
+        tmScale(steps, fUse);
+        limited = fUse < f - .02;
+        const parts = tmParts(steps);
+        text = (f < 1 ? 'ho accorciato tutto in proporzione' : limited ? 'allungo tutto in proporzione fin dove è prudente' : 'ho allungato tutto in proporzione') + ': ' + parts + ', ' + Math.round(totalNow() / 60) + ' minuti in tutto.';
+        if (limited) text += ' Per arrivare a ' + (w.type === 'runMin' ? w.min + ' minuti di corsa' : w.min + ' minuti la corsa dovrebbe salire a circa ' + Math.round(oldRun * f / 60) + ' minuti') + ': ' + (no ? 'oggi è troppo, perché ' + because : 'è troppo in un colpo solo') + '.';
         break;
       }
       case 'more': case 'moreTime': case 'moreKm': case 'longerRuns':
@@ -799,8 +852,10 @@ const CoachPlanner = (() => {
   function treadmillBudget(plan, ctx) {
     const budget = (ctx.settings.budget || 0) * 60;
     if (!budget || plan.session.total <= budget) return plan;
-    tmRebuild(plan, tmFit(plan.session.steps.map(s => ({ ...s })), budget, 0));
-    plan.notes = [...(plan.notes || []), 'Ho adattato la seduta ai tuoi ' + ctx.settings.budget + ' minuti: riscaldamento e defaticamento più corti' + (plan.session.total > budget + 30 ? ' e blocchi più brevi. Non ci sta tutta: fai quello che riesci.' : ', stessi ritmi.')];
+    // i minuti a disposizione sono un limite vero: si accorcia tutto in proporzione, poi si rifinisce se i minimi sforano
+    const steps = tmScale(plan.session.steps.map(s => ({ ...s })), budget / plan.session.total);
+    tmRebuild(plan, tmFit(steps, budget, 0, .5, .1));
+    plan.notes = [...(plan.notes || []), 'Ho adattato la seduta ai tuoi ' + ctx.settings.budget + ' minuti: ho accorciato tutto in proporzione (' + tmParts(plan.session.steps) + ')' + (plan.session.total > budget + 30 ? '. Non ci sta tutta: fai quello che riesci.' : ', stessi ritmi.')];
     return plan;
   }
   // preferenza: sedute espresse in km invece che in minuti

@@ -31,7 +31,8 @@ const CoachChat = (() => {
     { id: 'bye', re: /buonanotte|a domani|a dopo|ci sentiamo|alla prossima|ci vediamo|notte\b/, answer: () => ({ text: 'A presto! Quando corri, registra l’uscita con la fatica: la prossima proposta parte da lì.' }) },
     { id: 'refresh', re: /^(ok |dai |allora |si |ora )*(vai|procedi|aggiorna\w*|ricalcol\w*|applica\w*|fallo|fai pure|conferm\w*)( pure| la seduta| il piano| la proposta| aggiorna)*[.! ]*$|\b(aggiorna|ricalcola|rifai|applica) (la seduta|il piano|la proposta)|non (e |si e )?(cambiat|aggiornat)/, answer: refresh },
     { id: 'variant', re: /\b(un altra|altra) (proposta|seduta|struttura|opzione|idea|variante)|qualcos altro|qualcosa di diverso|(cambia|varia|cambiami) (la )?(seduta|proposta|struttura)|non mi piace|diversa|alternativa/, answer: variant },
-    { id: 'reset', re: /annull|torna\w* (alla|come|indietro)|proposta (originale|iniziale)|come (era )?prima|lascia (decidere|fare) (a te|al coach)|decidi tu/, answer: reset },
+    { id: 'undo', re: /(torna\w*|tornare|rimetti|ripristin\w*|ridammi|rifammi) (all |alla |a |la |quella )?(ultima|precedente|di prima|proposta (precedente|di prima|che mi avevi))|(proposta|seduta|versione) (precedente|di prima|che mi avevi dato)|quella di prima|torna\w* indietro|come (era )?prima|annulla (l ultima|quest ultima)( modifica| richiesta)?|\bundo\b/, answer: () => ({ text: 'Torno alla proposta di prima.', set: { undo: true } }) },
+    { id: 'reset', re: /annull|torna\w* (alla|come) (proposta )?(original|inizial|tua)|proposta (originale|iniziale)|lascia (decidere|fare) (a te|al coach)|decidi tu/, answer: reset },
     { id: 'pain', re: /dolor|\bmale (a|al|alla|alle|ai|agli|allo)\b|fa male|slog|storta|infortun|tendin|ginocch|caviglia|stinc|polpacc|fascite|\banca\b|schiena/, answer: pain },
     { id: 'continuous', re: /senza (camminar|fermar|pause)|corsa continua|tutta di fila|eliminare la cammin|togliere la cammin|correre di fila|non camminare/, answer: continuous },
     { id: 'breath', re: /fiato|respir|affann|fiatone|milza|fitta/, answer: breath },
@@ -68,7 +69,13 @@ const CoachChat = (() => {
     if (/in termini di (tempo|minuti)|\ba tempo\b|\bin minuti\b|non (a|di|in|per) (km|kilom|chilom|distanz)|preferisc\w* (il |i )?(tempo|minuti)|(tempo|minuti),? non (i |a )?(km|kilom|chilom)/.test(t)) return 'time';
     return null;
   }
+  // «un'ora e mezza», «un'ora», «mezz'ora», «2 ore» → minuti, così valgono come «90 minuti», «60 minuti»…
+  const hoursToMin = t => t
+    .replace(/\bun ora e mezz[ao]\b/g, '90 minuti').replace(/\bun ora e un quarto\b/g, '75 minuti').replace(/\btre quarti d ora\b/g, '45 minuti')
+    .replace(/\bun ora\b/g, '60 minuti').replace(/\bmezz ?ora\b/g, '30 minuti').replace(/\bun quarto d ora\b/g, '15 minuti')
+    .replace(/\b(\d)(?:[.,](\d))? ?(?:ore|h)\b/g, (m, h, d) => Math.round((+h + (d ? +d / 10 : 0)) * 60) + ' minuti');
   function wishOf(t) {
+    t = hoursToMin(t);
     if (/\b(e stata|stata la|ho mai|di sempre|ho fatto finora)\b|\bmia (corsa|uscita) piu/.test(t)) return null;
     if (/\bnon\b[^.]{0,20}\b(di piu|piu (km|minuti|lung|forte|intens))/.test(t)) return null;
     // domanda sul futuro («fra quanto arrivo a 5 km?») oppure richiesta per oggi («vorrei arrivare almeno a 25 minuti di corsa»)
@@ -142,6 +149,12 @@ const CoachChat = (() => {
     text += 'Da adesso le proposte sul tapis roulant partono dai tuoi ritmi, non da quelli stimati all’aperto. Se vuoi che conti anche nel carico settimanale, registrala nel diario.';
     return { text, set: { treadmillRef: { blocks: blocks.map(b => ({ ...b })), total: tot || null, date: dayKey(new Date()) }, terrain: 'treadmill' } };
   }
+  function insert(t, b) {
+    const where = /all inizio|prima della corsa|per iniziare|per primo|subito/.test(t) ? 'start' : /alla fine|in fondo|per finire|per ultimo|prima del defatic/.test(t) ? 'end' : 'middle';
+    const take = /(ricav|prend|togli|sottra|rubal|rubalo|levalo|leva)\w* .*(riscald|defatic|cammin)|(riscald|defatic)\w* (piu cort|di meno)|stessa durata|senza allungare|durata (resta|uguale)/.test(t);
+    const desc = P().words(b.sec) + ' a ' + P().paceText(b.pace) + ' (' + (Math.round(36000 / b.pace) / 10).toLocaleString('it-IT') + ' km/h)';
+    return { text: 'Ok, aggiungo ' + desc + ' ' + { start: 'all’inizio della corsa', end: 'alla fine della corsa', middle: 'in mezzo alla corsa' }[where] + (take ? ', togliendo quel tempo da riscaldamento e defaticamento' : '') + '.', set: { wish: { type: 'insert', block: { sec: b.sec, pace: b.pace }, where, take } } };
+  }
   function custom(t, blocks, ctx) {
     const tr = TERRAIN_RE.find(([, re]) => re.test(t));
     const set = { wish: { type: 'custom', blocks } };
@@ -153,6 +166,8 @@ const CoachChat = (() => {
     const t = norm(text);
     const blocks = blocksOf(t);
     if (blocks.length && PAST_RE.test(t) && (blocks.length >= 2 || TERRAIN_RE[0][1].test(t))) return reference(t, blocks);
+    // «aggiungi 5 minuti a 12 km/h in mezzo alla corsa»: un blocco in più nella seduta di adesso, non una seduta nuova
+    if (blocks.length === 1 && /\b(aggiung\w*|inserisc\w*|inserire|metti\w*|infila\w*|ci metto|ci metti|in piu|in mezzo)\b/.test(t)) return insert(t, blocks[0]);
     if (blocks.length) return custom(t, blocks, ctx);
     // obiettivo, terreno e "oggi salto" cambiano il check-in
     // «vorrei arrivare a 30 minuti senza fermarmi» è un traguardo; «vorrei arrivare ad almeno 30 minuti» (oggi) no
@@ -292,7 +307,7 @@ const CoachChat = (() => {
     const m = t.match(/(\d{1,3})\s*(min|minuti|')/);
     let minutes = m ? +m[1] : /mezz ?ora/.test(t) ? 30 : /un ora/.test(t) ? 60 : 20;
     minutes = Math.max(10, Math.min(120, minutes));
-    return { text: 'Va bene, adatto la seduta a ' + minutes + ' minuti. Accorcio riscaldamento e defaticamento e, se serve, tolgo qualche ripetizione: l’intensità resta quella giusta. Trovi la nuova proposta qui sopra.', set: { budget: minutes } };
+    return { text: 'Va bene, adatto la seduta a ' + minutes + ' minuti. Accorcio tutto in proporzione, con gli stessi ritmi. Trovi la nuova proposta qui sopra.', set: { budget: minutes } };
   }
   function tired(t) {
     const sore = /indolenz|dolori muscolari|dolorante|acido/.test(t);
